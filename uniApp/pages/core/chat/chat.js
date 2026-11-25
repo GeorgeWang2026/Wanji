@@ -2965,7 +2965,21 @@ Page({
     this._doSend(text);
   },
 
+  /** 只喊了称呼、没有正文（「呼叫张良」「@萧何」）：这种发出去服务端收到的是空，不转发 */
+  _isBareCall: function (text) {
+    var t = String(text || '').replace(/[\s\u3000]+/g, '');
+    if (!t) return true;
+    var names = '萧何|张良|韩信|陈平|刘邦|项羽|玄机子';
+    var re = new RegExp('^[@＠]*(呼叫|喊|找|叫|请)?[@＠]*(' + names + ')(吗|呢|啊|呀|吧)?[，,。.！!？?~～、…]*$');
+    return re.test(t);
+  },
+
   _doSend: function (text) {
+    // 先挡空转发：只呼叫不跟内容，服务端拿到的就是空消息，界面也别清空人的输入
+    if (this._isBareCall(text)) {
+      wx.showToast({ title: '说清楚要做什么，再发', icon: 'none' });
+      return;
+    }
     // FB-51：发送后保持顶部咨询面板展开（会话区 / 已发送内容可见）
     // D-02：对讲态例外——面板一律不展开，界面上只留「下方已发送的那句 + 上方回复区」
     this.setData({ input: '', inputOpen: false, topOpen: !this.data.pttMode, canClear: false });

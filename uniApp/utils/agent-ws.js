@@ -321,6 +321,7 @@ AgentChannel.prototype._onFrame = function (raw) {
   }
   if (type === 'assistant.delta') {
     this._generating = true;
+    this._bootFails = 0;      // 真收到回答了：这条会话是活的，补推失败的计数清零
     var delta = String(data.text || '');
     this._assistantText += delta;
     try { this.onDelta(delta, this._assistantText, data); } catch (e) { /* 忽略 */ }
@@ -355,8 +356,27 @@ AgentChannel.prototype._onFrame = function (raw) {
     return;
   }
   if (type === 'error') {
-    console.warn('[agent-ws] error 帧 | code =', (data && data.code) || '-',
-      '| message =', (data && data.message) || '-');
+    var errCode = (data && data.code) || '';
+    var errMsg = (data && data.message) || '-';
+    console.warn('[agent-ws] error 帧 | code =', errCode || '-', '| message =', errMsg);
+    // 服务端在「这条会话」上补推状态失败（WS_BOOT_FAILED）：会话本身不能再用，
+    // 但这不是用户的错，也不该把对讲拆掉——换一条新会话重连，界面留在对讲里。
+    // 之前这里直接上抛 → 页面 exitFreeTalk → 立刻重进 → 又拿同一个 session_id →
+    // 又失败，形成「ready 后 40ms 断开」的死循环，界面上就是「接口已断开」。
+    if (errCode === 'WS_BOOT_FAILED' || /会话状态补推失败|状态补推失败/.test(String(errMsg))) {
+      this._bootFails = (this._bootFails || 0) + 1;
+      this.sessionId = '';
+      this._readyAt = 0;                 // 这次不算「连上过」，别触发中断提示
+      this._setState('reconnecting');
+      console.warn('[agent-ws] 会话状态补推失败 → 丢弃这条会话，换新会话重连 | 第', this._bootFails, '次');
+      var bootTask = this._task;
+      if (bootTask) {
+        try { bootTask.close({ code: 4000, reason: 'boot_retry' }); } catch (e) { /* 忽略 */ }
+      } else {
+        this._scheduleReconnect(false, this._bootFails > 3 ? 3000 : 800);
+      }
+      return;
+    }
     try { this.onError(new Error(data.message || '智能体返回错误'), data); } catch (e) { /* 忽略 */ }
     return;
   }
@@ -379,6 +399,14 @@ AgentChannel.prototype._onClose = function (ev) {
   // 连断两次就把状态拉回空闲并说明，别让人对着「她在生成中」干等。
   var unstable = !!(this._readyAt && (Date.now() - this._readyAt) < UNSTABLE_CLOSE_MS);
   this._readyAt = 0;
+  var bootRetry = !!(ev && ev.code === 4000 && ev.reason === 'boot_retry');
+  if (bootRetry) {
+    // 会话状态补推失败后的主动收口：不是「连接不稳」，不用吓人，直接换新会话重来
+    this._unstable = 0;
+    this._setState('reconnecting');
+    this._scheduleReconnect(false, this._bootFails > 3 ? 3000 : 800);
+    return;
+  }
   if (unstable) {
     this._unstable = (this._unstable || 0) + 1;
     if (this._unstable >= 2 && this._generating) {
