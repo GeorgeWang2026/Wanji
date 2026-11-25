@@ -2706,6 +2706,8 @@
   border-color: rgba(190, 150, 255, .22);
 }
 .ptt-reply.mine .ptt-reply-text { color: rgba(255, 255, 255, .78); font-size: 27rpx; }
+/* DF-163：谁答的就署谁的名，默认玄机子；小一号、淡一档，不抢正文 */
+.ptt-reply-who { color: rgba(255, 255, 255, .55); font-size: 26rpx; font-weight: 600; }
 .ptt-reply-text {
   display: block;
   color: rgba(255, 255, 255, .92);

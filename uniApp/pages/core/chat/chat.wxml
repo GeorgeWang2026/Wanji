@@ -208,7 +208,7 @@
       <scroll-view class="ptt-replies" scroll-y scroll-into-view="{{pttAnchor}}" scroll-with-animation="{{true}}">
         <view class="ptt-reply {{item.speaking ? 'live' : ''}} {{item.role === 'user' ? 'mine' : ''}}" id="ptt-{{item.id}}"
               wx:for="{{pttReplies}}" wx:key="id" bindtap="onPttReplyTap" data-idx="{{index}}">
-          <text class="ptt-reply-text">{{item.text}}</text>
+          <text class="ptt-reply-who" wx:if="{{item.who}}">{{item.who}}：</text><text class="ptt-reply-text">{{item.text}}</text>
           <text class="ptt-reply-tag" wx:if="{{item.speaking}}">播报中 · 点此停止</text>
         </view>
         <view class="ptt-empty" wx:if="{{pttReplies.length === 0}}">{{recording ? '松开手我再看你说了什么' : '这边等回复…'}}</view>
@@ -404,7 +404,7 @@
       <view class="chat-empty" wx:elif="{{sessionLog.length === 0}}">当前会话还没有消息</view>
       <block wx:else>
         <view class="session-msg {{item.role === 'user' ? 'user' : 'ai'}}" wx:for="{{sessionLog}}" wx:key="_i">
-          <view class="session-msg-who">{{item.role === 'user' ? '我' : '玄机子'}}</view>
+          <view class="session-msg-who">{{item.role === 'user' ? '我' : (item.who || '玄机子')}}</view>
           <view class="session-msg-bubble">{{item.content}}</view>
           <view class="session-msg-time" wx:if="{{item.timeText}}">{{item.timeText}}</view>
         </view>

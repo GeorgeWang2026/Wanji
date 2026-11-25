@@ -724,11 +724,13 @@ Page({
         var top = list[0] || null;
         self.setData({
           ftUserText: top ? (top.user || '') : '',
-          ttsLabel: '玄机子'
+          // DF-163：播报角标跟着答的人走，默认玄机子
+          ttsLabel: self._whoOf(top && (top.served_by || top.from))
         });
         // D-02：对讲态把每条回复按到达顺序排进上方回复区；同一轮（同一个 exchange）只占一行，
         // 流式分段变长就把那一行的文字换掉，不往下再堆一条
-        if (self.data.pttMode && top && top.ai) self._pttPushReply(top.ai, top.id);
+        // DF-163：谁答的就署谁的名（服务端若带 served_by 就换标签，没带默认玄机子）
+        if (self.data.pttMode && top && top.ai) self._pttPushReply(top.ai, top.id, 'ai', top.served_by || top.from || '');
       },
       // AI 字幕逐句上屏：free-talk 在每一句开始播报时回调，与播报队列同一分段、同一时刻；
       // 不再随流式 delta 整体刷新，避免整段回复一次性铺满。
@@ -2793,12 +2795,25 @@ Page({
   },
 
   /* ---------------- 消息与滚动 ---------------- */
+  /** 谁答的：默认玄机子；后端回执带 served_by 时换成那个人。
+   *  英文角色 id 与中文名都认，认不出就原样显示，不猜。 */
+  _WHO_NAMES: {
+    xuanjizi: '玄机子', xiaohe: '萧何', zhangliang: '张良', hanxin: '韩信',
+    chenping: '陈平', liubang: '刘邦', xiangyu: '项羽'
+  },
+  _whoOf: function (servedBy) {
+    var v = String(servedBy || '').trim();
+    if (!v) return '玄机子';
+    return this._WHO_NAMES[v] || v;
+  },
+
   pushMsg: function (role, text, extra) {
     var id = ++MSG_SEQ;
     var ex = extra || {};
     var item = {
       id: id,
       role: role,
+      who: ex.who || (role === 'assistant' ? '玄机子' : ''),
       text: text || '',
       html: '',
       plain: text || '',
@@ -3715,8 +3730,10 @@ Page({
       this.setData({ typing: false });
       var id = this.pushMsg('assistant', res.reply, {
         msgId: res.msg_id || '',
-        qid: this.questionId || this.rootQuestionId || ''   // FB-51：归属键 = 本轮 question_id
+        qid: this.questionId || this.rootQuestionId || '',  // FB-51：归属键 = 本轮 question_id
+        who: this._whoOf(res.served_by)   // DF-163：谁答的就署谁的名，默认玄机子
       });
+      this.setData({ ttsLabel: this._whoOf(res.served_by) });   // DF-163：字幕角标同步
       this.updateScroll();
 
       // 4) 自动播报（默认开启；长按音量图标关闭后不再自动播）
@@ -3794,8 +3811,10 @@ Page({
       this.setData({ typing: false });
       var id = this.pushMsg('assistant', res.reply, {
         msgId: res.msg_id || '',
-        qid: this.freeQuestionId || ''   // FB-51：免费路径归属键（DF-72 提供 freeQuestionId）
+        qid: this.freeQuestionId || '',   // FB-51：免费路径归属键（DF-72 提供 freeQuestionId）
+        who: this._whoOf(res.served_by)   // DF-163：谁答的就署谁的名，默认玄机子
       });
+      this.setData({ ttsLabel: this._whoOf(res.served_by) });   // DF-163：字幕角标同步
       this.updateScroll();
       if (this.data.ttsOn) {
         var item = this.findMsg(id);
@@ -4360,9 +4379,10 @@ Page({
   /** 对讲回复逐条排：同一轮（exchange）只占一行，分段到了就换这一行的字。
    *  以 top.ai 是「本轮累计全文」，每变长一次都会来一遍；按轮次键合并，
    *  才不会出现「一句话拆成五六条、越往下越像重复」。 */
-  _pttPushReply: function (text, key, role) {
+  _pttPushReply: function (text, key, role, servedBy) {
     var t = String(text || '').trim();
     if (!t) return;
+    var who = role === 'user' ? '' : this._whoOf(servedBy);
     // 第一条回复到了：把「已发出，正在处理…」撤掉，别让状态和在跑的事对不上
     if (role !== 'user' && this.data.pttHint === '已发出，正在处理…') {
       if (this._pttWaitTimer) { clearTimeout(this._pttWaitTimer); this._pttWaitTimer = null; }
@@ -4380,13 +4400,14 @@ Page({
     if (hit >= 0) {
       // 本轮已在页面上：只换文字，不动位置、不重设锚点，滚动条不跳
       if (arr[hit].text === t) return;
-      arr[hit] = { id: arr[hit].id, key: k, role: arr[hit].role || r, text: t, speaking: arr[hit].speaking };
+      arr[hit] = { id: arr[hit].id, key: k, role: arr[hit].role || r, text: t, speaking: arr[hit].speaking,
+                   who: who || arr[hit].who || '' };
       this.setData({ pttReplies: arr });
       return;
     }
     var seq = (this._pttSeq || 0) + 1;
     this._pttSeq = seq;
-    arr.push({ id: 'r' + seq, key: k, role: r, text: t, speaking: false });
+    arr.push({ id: 'r' + seq, key: k, role: r, text: t, speaking: false, who: who || '' });
     if (arr.length > 50) arr = arr.slice(arr.length - 50);
     this.setData({ pttReplies: arr, pttAnchor: 'ptt-r' + seq });
   },
