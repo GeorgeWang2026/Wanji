@@ -310,6 +310,8 @@ function FreeTalk(opts) {
   // 启动耗时标记（进入自由对话 → 真正开始录音）
   this._t0 = 0;
   this._markedAsr = false;
+  // D-02：对讲态专用——只收发、不收听。通道照用，但绝不启动连续识别抢麦克风。
+  this._noListen = !!opts.noListen;
 }
 
 FreeTalk.prototype.start = function () {
@@ -417,6 +419,10 @@ FreeTalk.prototype.start = function () {
         self._ensureAsr();
         if (!self._greeted) {
           self._greeted = true;
+          if (self._noListen) {
+            // 对讲态：通道只收发，不出开场问候（否则每次建连都白播一句、还占着音频焦点）
+            console.log('[ft] 对讲态通道就绪 | 跳过开场问候');
+          } else {
           self._resetAiShown();
           self._logAiSay(GREETING);
           // 问候语原文固定已知：排队时就登记进「已播文本表」，
@@ -436,6 +442,7 @@ FreeTalk.prototype.start = function () {
               console.warn('[ft] 问候语待播超时（1500ms 没等到 onStart）| 先出声，录音恢复后继续');
               self._speakGreetingNow('timeout');
             }, 1500);
+          }
           }
         }
         // 通道就绪本身不等于「轮到你说」：本轮 assistant 没 end 就继续维持生成中/她在说
@@ -591,6 +598,12 @@ FreeTalk.prototype.start = function () {
   // 真机排查结论：连续识别此前只在通道 session.ready 之后才启动，
   // 换票/握手/ready 任一环失败都会表现为「完全听不到、无文字、无回复」。
   // 现在把识别放到最前面：换票与建连在后台并行，识别不必等通道。
+  // D-02：对讲态 noListen —— 这条通道只负责把字发出去、把回复收回来，绝不开麦。
+  if (this._noListen) {
+    console.log('[ft] 对讲态通道 | 只收发不收听 | 不启动连续识别');
+    this._channel.start();
+    return;
+  }
   this._ensureAsr();
   this._channel.start();
   // 静默计时不依赖 ASR 事件：进入对话就开始算。
@@ -659,6 +672,7 @@ FreeTalk.prototype._mark = function (label) {
 /** 连续识别：一段说完自动续录（ready 会多次回调，只开启一次；启动异常允许下次重试） */
 FreeTalk.prototype._ensureAsr = function (opts) {
   opts = opts || {};
+  if (this._noListen) return;   // D-02：对讲态不听音，连续识别一律不启动
   if (this._asrOn && !opts.fresh) return;
   this._asrOn = true;
   var self = this;
@@ -2163,6 +2177,36 @@ FreeTalk.prototype.stop = function () {
   this._curId = '';
   this._aiId = '';
   try { this.onSpeaking(false); } catch (e) { /* 忽略 */ }
+};
+
+/**
+ * 运行时切换「只听不说」的模式（对讲 ↔ 自由对话），通道不拆不重建。
+ * 进对讲：必须显式停连续识别——它和长按录音共用同一个插件实例，
+ *        只要还留着「想继续录」的意图（含暂停态），麦克风句柄就一直在、下一段起录会失败。
+ * 回自由对话：重建实例恢复收听（锁屏/暂停后旧句柄多半已经不可用）。
+ */
+FreeTalk.prototype.setNoListen = function (on) {
+  var next = !!on;
+  if (this._noListen === next) return;
+  this._noListen = next;
+  console.log('[ft] 切换收听模式 | noListen =', next);
+  if (next) {
+    try { asr.stopContinuous(); } catch (e) { /* 忽略 */ }
+    this._asrOn = false;
+    this._asrStarted = false;
+    this._asrPaused = false;
+    this._clearSilence();
+    return;
+  }
+  this._ensureAsr({ fresh: true, freshReason: '退出对讲，恢复收听' });
+  this._silenceSince = Date.now();
+  this._armSilence();
+};
+
+/** 通道是否真的可用（session.ready 且在线）：发送前必须看它，不能只看对象在不在 */
+FreeTalk.prototype.isReady = function () {
+  return !!(this._active && this._channel && this._channel._opened
+    && this._channel.state && this._channel.state !== 'idle');
 };
 
 function create(opts) {

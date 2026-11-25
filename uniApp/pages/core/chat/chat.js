@@ -630,6 +630,24 @@ Page({
   /** DF-97：主页头像点击 = 开关连续对话通道（不再转发麦克风，二者严格分离） */
   onAvatarTap: function () {
     if (this.data.freeTalk) { this.exitFreeTalk(); return; }
+    // D-02：对讲态下通道一直活着——点头像＝在同一条通道上恢复收听，不重连
+    if (this.data.pttMode && this._ft) {
+      this._pttExit();
+      this.setData({
+        freeTalk: true,
+        ftUserText: '',
+        ftCountdown: '',
+        ttsText: '',
+        ttsLabel: '玄机子',
+        ftStatus: '轮到你说',
+        ftPhase: 'listening',
+        ftTurnHint: false,
+        inputOpen: false,
+        topOpen: true
+      });
+      try { this._ft.setNoListen(false); } catch (e) { /* 忽略 */ }
+      return;
+    }
     if (this.data.recording) {
       wx.showToast({ title: '正在录音，请先结束录音', icon: 'none' });
       return;
@@ -643,8 +661,8 @@ Page({
   },
 
   /** DF-97：进入连续对话（换票 → WebSocket → 连续识别 + 流式播报；不计费、不建正式提问） */
-  enterFreeTalk: function (silent) {
-    if (this._ft) return;
+  enterFreeTalk: function (silent, noListen) {
+    if (this._ft) { if (noListen) { try { this._ft.setNoListen(true); } catch (e) { /* 忽略 */ } } return; }
     var self = this;
     // 与等待期/空闲期提示、正式播报互斥：先停干净再进（stopSpeaking 内部已清等待期提示）
     this.stopSpeaking('ft');
@@ -666,6 +684,7 @@ Page({
 
     this._ft = freeTalk.create({
       sessionId: this.agentSessionId,   // DF-104：续用页面进入建立的会话
+      noListen: !!noListen,             // D-02：对讲态只收发、不开麦
       onState: function (state) {
         if (state === 'failed' || state === 'closed' || state === 'idle') {
           self.exitFreeTalk();
@@ -2945,14 +2964,18 @@ Page({
     // 普通输入（打字/语音）一律走自由对话（后端 chat/flash），不再弹积分、不再进深度解读。
     // 只有草稿确认后点「开始解读 / 确认咨询」才走 pro：onFreeConfirm / onDeepDraftSubmit → startFlow。
     var self = this;
-    if (!this.data.freeTalk) this.enterFreeTalk(true);
+    var inPtt = !!this.data.pttMode;
+    if (!this._ft) this.enterFreeTalk(true, inPtt);
+    else if (inPtt) { try { this._ft.setNoListen(true); } catch (e) { /* 忽略 */ } }
     var tries = 0;
     var push = function () {
-      if (self._ft && self._ft._active && self._ft._channel) {
-        try { self._ft._sendUser(text); } catch (e) { self._onCardErr('发送失败', (e && e.message) || '请稍后重试'); }
+      var ft = self._ft;
+      // D-02：等通道真正就绪（已握手、非空闲态）再发；只判对象存在会把这句话丢给还没握手的连接
+      if (ft && ft.isReady && ft.isReady()) {
+        try { ft._sendUser(text); } catch (e) { self._onCardErr('发送失败', (e && e.message) || '请稍后重试'); }
         return;
       }
-      if (tries++ < 40) { setTimeout(push, 250); return; }
+      if (tries++ < 60) { setTimeout(push, 250); return; }
       // 通道连不上才回落旧链路，避免这句话彻底丢掉
       self.startFlow(text);
     };
@@ -3887,14 +3910,23 @@ Page({
     this._micStopPending = false;
     // D-02：按下麦克风＝新一轮对讲——清掉上一句「已发送」与待发草稿，下方换成这一轮实时识别的字
     this._pttEnter();
-    if (this.data.freeTalk || this._ft) {
-      var self = this;
-      this.exitFreeTalk();
-      setTimeout(function () { self._micHolding = false; self.onMicHoldStart(); }, 250);
-      return;
-    }
+    // D-02：通道复用——已经有一条就切到「只收发不收听」，没有才静默建。
+    // 之前在这里 exitFreeTalk() + 250ms 重按＝每按一次都拆掉重连，
+    // 那一句发在尚未握手的连接上，relay 收不到，界面只弹「连接已断开」。
+    this._pttEnsureChannel();
     this.stopSpeaking('record');
     this.startRecord();
+  },
+
+  /** D-02：对讲通道——有就复用（切到只收发不收听），没有才建；绝不拆了重建 */
+  _pttEnsureChannel: function () {
+    // 从「点头像的自由对话」切进对讲：通道留着，只把界面收成对讲态
+    if (this.data.freeTalk) this.setData({ freeTalk: false });
+    if (this._ft) {
+      try { this._ft.setNoListen(true); } catch (e) { /* 忽略 */ }
+      return;
+    }
+    this.enterFreeTalk(true, true);
   },
 
   onMicHoldEnd: function () {
