@@ -4016,6 +4016,11 @@ Page({
       }, 1000);
     } catch (e) {
       console.error('[rec] 启动失败', e);
+      // 起录失败必须把三个门闸全部放开：否则 _micStarting 永远为 true，
+      // onMicHoldStart 的守卫从此把每一次按下都挡掉——表现成「录音失败一次，麦克风就死了」。
+      this._micStarting = false;
+      this._micHolding = false;
+      this._micStopPending = false;
       var msg = String((e && e.message) || e || '');
       if (/auth|authorize|permission|授权|权限|deny|denied/i.test(msg)) {
         wx.showModal({

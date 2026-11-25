@@ -1016,14 +1016,29 @@ function stop() {
 function stopPlugin() {
   return new Promise(function (resolve) {
     stopResolve = resolve;
-    try {
-      pluginManager.stop();
-    } catch (e) {
-      finishStop({ error: (e && e.message) || '停止录音失败' });
+    var issueStop = function () {
+      try {
+        pluginManager.stop();
+      } catch (e) {
+        finishStop({ error: (e && e.message) || '停止录音失败' });
+        return;
+      }
+      // 兜底：8s 内没收到 onStop 就用已有中间结果收尾
+      stopTimer = setTimeout(function () { finishStop({}); }, 8000);
+    };
+    // 快按快松：m.start 还在路上就调 stop，插件会停在「起了半截被打断」的坏状态，
+    // 下一次起录直接 -30001 record manager failed（真机快按快松必现）。
+    // 这里等这次起录落地（resolveStart 会清 startReject）再停；等不到也照停，绝不把 stop 挂死。
+    if (startReject) {
+      var deadline = Date.now() + 600;
+      var waitStart = function () {
+        if (!startReject || Date.now() >= deadline) { issueStop(); return; }
+        setTimeout(waitStart, 40);
+      };
+      waitStart();
       return;
     }
-    // 兜底：8s 内没收到 onStop 就用已有中间结果收尾
-    stopTimer = setTimeout(function () { finishStop({}); }, 8000);
+    issueStop();
   });
 }
 
