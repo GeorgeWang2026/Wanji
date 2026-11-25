@@ -1599,7 +1599,8 @@ FreeTalk.prototype._sendUser = function (text) {
   // 未连接/发送失败由 agent-ws 通过 onNotice 显式提示，并把文本缓存到重连后补发
   // 不立即 flush：交给通道的合并窗口（句末 200ms / 长句 350ms / 短句 500ms / 未完结 +300ms），
   // 停顿后自动发出，与网站 pushFragment 的行为一致。
-  this._channel.pushFragment(text);
+  // 调试期标记：所有从小程序发出的文本都带来源后缀，便于在飞书聊天区区分「小程序发的」和「网页/飞书发的」
+  this._channel.pushFragment(String(text || '') + '（来自万机小程序）');
   this._chanBusy = true;
   this._replyOpen = true;          // 发出即进入「本轮未结束」：界面显示生成中，而不是等你说
   this._spokeThisReply = false;
