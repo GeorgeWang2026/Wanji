@@ -2804,7 +2804,20 @@ Page({
   _whoOf: function (servedBy) {
     var v = String(servedBy || '').trim();
     if (!v) return '玄机子';
-    return this._WHO_NAMES[v] || v;
+    // 已经是中文：直接认；带后缀的（张良-需求设计）取里面的人名
+    for (var zhId in this._WHO_NAMES) {
+      var zhName = this._WHO_NAMES[zhId];
+      if (v.indexOf(zhName) >= 0) return zhName;
+    }
+    if (this._WHO_NAMES[v]) return this._WHO_NAMES[v];
+    // 拼音/英文 id 一律翻成中文：zhangliang / zhang_liang / agent-zhangliang 都认
+    var key = v.toLowerCase().replace(/[^a-z]/g, '');
+    for (var id in this._WHO_NAMES) {
+      if (this._WHO_NAMES[id] === v) return v;
+      if (id && key.indexOf(id) >= 0) return this._WHO_NAMES[id];
+    }
+    // 认不出来也不把拼音摆到界面上：退回主链署名
+    return '玄机子';
   },
 
   pushMsg: function (role, text, extra) {
