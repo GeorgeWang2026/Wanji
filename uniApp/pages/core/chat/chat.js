@@ -58,6 +58,13 @@ var SHORT_TEXT_MAX = 3;
 var PTT_SEND_SECONDS = 5;   // 与自由对话那套发送倒计时同一口径：5 秒
 var PTT_MIN_CHARS = 2;      // 1 个字以下（含 1 个字）不自动发送，留在待发区让人改
 
+// 误触保护：这台机器上「点一下」和「按住说话」必须是两条路。
+// 按下先只记时间，按住超过 PTT_HOLD_MIN_MS 才建通道、起录音；
+// 没到门槛就松手＝误触，不建 WS、不起录音、不弹任何错。
+var PTT_HOLD_MIN_MS = 260;
+// 整段按住不到这个时长、又没识别出字：当作没说，静默收尾，不进待发区、不提示
+var PTT_TALK_MIN_MS = 700;
+
 // DF-63：等待期思考提示语三组词库（照抄 xiaoxuan.html _THINK_VERBS/_THINK_OBJS/_THINK_TAILS，各 6 条，组合 216）
 var THINK_VERBS = ['正在分析', '正在思考', '正在整理', '正在琢磨', '正在核对', '正在洞察'];
 var THINK_OBJS = ['你的问题', '其中的趋势', '这件事的走向', '潜在的变量', '背后的格局', '关键的节点'];
@@ -3931,13 +3938,31 @@ Page({
   },
 
   /* ---------------- 语音输入 ---------------- */
-  /** 长按说话：按下开始识别，松开即停（识别文字留在底部区，可用叉清空） */
+  /** 长按说话：按下只记时间；按住过门槛才建通道、起录音，松开即停 */
   onMicHoldStart: function () {
     // 一次长按只开一次：真机按住期间 touchstart 会连发好几次。
     // 「手指还按着」「正在起录」「已经在录」任一成立就忽略，绝不开第二条录音流。
     if (this._micHolding || this._micStarting || this.data.recording) return;
+    // 误触第二道门：刚一下短按之后 400ms 内的连点不再受理，避免连点把插件搅成 -30011
+    if (Date.now() < (this._micCooldownUntil || 0)) return;
     this._micHolding = true;
     this._micStopPending = false;
+    this._micArmed = false;
+    this._micHoldAt = Date.now();
+    // 误触第一道门：这一下到底是「点」还是「按住」，先不下判断。
+    // 没到门槛就松手＝什么都不做（不建 WS、不起录音、不弹错），
+    // 连点几下也不会付任何建通道/起录音的代价。
+    var self = this;
+    this._micHoldTimer = setTimeout(function () {
+      self._micHoldTimer = null;
+      if (!self._micHolding) return;   // 已经松手：误触，走 onMicHoldEnd 的静默路径
+      self._micArmed = true;
+      self._pttArmStart();
+    }, PTT_HOLD_MIN_MS);
+  },
+
+  /** 门槛到了、手指还按着：这才算真要说话——进对讲态、备好通道、起录音 */
+  _pttArmStart: function () {
     // D-02：按下麦克风＝新一轮对讲——清掉上一句「已发送」与待发草稿，下方换成这一轮实时识别的字
     this._pttEnter();
     // D-02：通道复用——已经有一条就切到「只收发不收听」，没有才静默建。
@@ -3960,9 +3985,23 @@ Page({
   },
 
   onMicHoldEnd: function () {
+    var held = this._micHoldAt ? Date.now() - this._micHoldAt : 0;
     this._micHolding = false;
+    // 一回事都没说成（连门槛都没到 / 刚过门槛就松）：进入冷却，挡住紧接着的连点
+    if (held && held < PTT_TALK_MIN_MS) this._micCooldownUntil = Date.now() + 400;
+    if (this._micHoldTimer) {
+      // 没到门槛就松手：误触。什么都不留下——不建通道、不起录音、不弹错、不动界面。
+      clearTimeout(this._micHoldTimer);
+      this._micHoldTimer = null;
+      this._micArmed = false;
+      this._micHoldAt = 0;
+      return;
+    }
+    if (!this._micArmed) { this._micHoldAt = 0; return; }
+    this._micArmed = false;
+    this._micHoldAt = 0;
     if (this._micStarting) {
-      // 手指比识别启动还快（轻点一下就松）：只记一笔，等 start 落地立刻收，
+      // 手指比识别启动还快（刚过门槛就松）：只记一笔，等 start 落地立刻收，
       // 否则这条流会在没人按着的情况下一直录到 60 秒。
       this._micStopPending = true;
       return;
@@ -3970,7 +4009,7 @@ Page({
     if (!this.data.recording) return;
     // D-02：松手先停识别，拿到最终文字后不立刻发——进 5 秒可改可确认的待发区
     var self = this;
-    Promise.resolve(this.stopRecord({ release: true })).then(function () {
+    Promise.resolve(this.stopRecord({ release: true, held: held })).then(function () {
       setTimeout(function () { self._pttAfterStop(); }, 120);
     });
   },
@@ -4050,9 +4089,17 @@ Page({
       console.error('[rec] 启动失败', e);
       // 起录失败必须把三个门闸全部放开：否则 _micStarting 永远为 true，
       // onMicHoldStart 的守卫从此把每一次按下都挡掉——表现成「录音失败一次，麦克风就死了」。
+      var stillHolding = !!this._micHolding;
       this._micStarting = false;
       this._micHolding = false;
       this._micStopPending = false;
+      this.setData({ recording: false });
+      // 手指已经松开才回来的失败：这一次按下的意图已经撤了（多半就是连点撞上插件没收尾），
+      // 只留日志，不弹提示——不能让一下误触在界面上变成「录音启动失败」。
+      if (!stillHolding) {
+        console.warn('[rec] 起录失败，但手指已松开 → 静默丢弃，不提示');
+        return;
+      }
       var msg = String((e && e.message) || e || '');
       if (/auth|authorize|permission|授权|权限|deny|denied/i.test(msg)) {
         wx.showModal({
@@ -4063,13 +4110,13 @@ Page({
       } else {
         wx.showToast({ title: '录音启动失败', icon: 'none' });
       }
-      this.setData({ recording: false });
     }
   },
 
   stopRecord: async function (opts) {
     if (this._stopping) return;
     var release = !!(opts && opts.release);
+    var held = (opts && opts.held) || 0;
     this._stopping = true;
     if (this.recTimer) { clearInterval(this.recTimer); this.recTimer = null; }
     // 松手即发这条路径不再把输入区翻出来；其余情况保持面板展开，避免把回填的文字藏起来
@@ -4087,6 +4134,12 @@ Page({
       var filePath = (r && r.filePath) || '';
 
       // FB-47：不再因时长 <1s / 文件过小直接判失败，先尽量拿到识别文本（短按也可能识别出内容）
+      // 但「按住不到 PTT_TALK_MIN_MS、又一句都没识别出来」＝误触/没说，直接静默收尾：
+      // 不去走整段识别（少一次网络往返，也就不会为一下误触点出「语音识别失败」）。
+      if (!text && filePath && held && held < PTT_TALK_MIN_MS) {
+        console.log('[ptt] 按住', held, 'ms 且无识别文本 → 误触，静默收尾');
+        return;
+      }
       if (!text && filePath) {
         // 有音频但没有文本（插件异常 / 兜底链路）：走原来的整段识别补救
         wx.showLoading({ title: '识别中…', mask: true });
