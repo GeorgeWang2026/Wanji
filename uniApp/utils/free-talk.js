@@ -1026,6 +1026,11 @@ FreeTalk.prototype._armPauseGuard = function () {
     if (!self._active || !self._asrPaused) return;
     if (tts.isPlaying() || self._aiQueue.length) {
       console.warn('[ft-diag] 收音暂停超过', ASR_PAUSE_MAX_MS / 1000, 's 但音频仍在播，继续等待');
+      // 长时间不回麦：界面上说一声，别让人以为卡死了（30 秒最多提示一次）
+      if (!self._pauseNoticeAt || Date.now() - self._pauseNoticeAt > 30000) {
+        self._pauseNoticeAt = Date.now();
+        self._notifyStatus('还在播，播完就继续听');
+      }
       self._armPauseGuard();
       return;
     }

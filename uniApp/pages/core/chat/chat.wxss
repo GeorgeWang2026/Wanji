@@ -2685,7 +2685,8 @@
   border-color: transparent;
   box-shadow: none;
 }
-.ptt-replies { height: 300rpx; }
+/* 高度跟着内容走：一两条就一小块，长了最多占 46vh 再框内滚动（不再固定 300rpx 空一大片） */
+.ptt-replies { height: auto; max-height: 46vh; }
 .ptt-replies-wrap.is-empty .ptt-replies { height: auto; min-height: 0; }
 .ptt-reply {
   margin-bottom: 16rpx;
@@ -2730,9 +2731,10 @@
   background: rgba(255, 93, 93, .10);
   border-color: rgba(255, 93, 93, .45);
 }
-.ptt-head { display: flex; align-items: center; }
+.ptt-head { display: flex; align-items: center; flex-wrap: wrap; }
 .ptt-dot { color: #ff5d5d; font-size: 22rpx; margin-right: 10rpx; }
-.ptt-head-txt { color: rgba(255, 255, 255, .62); font-size: 24rpx; }
+/* 提示可能一句放不下：允许折行，别把后半句切掉 */
+.ptt-head-txt { color: rgba(255, 255, 255, .62); font-size: 24rpx; flex: 1; min-width: 0; white-space: normal; line-height: 1.45; }
 .ptt-head-txt.warn { color: #ffb45d; }
 .ptt-bar.rec .ptt-head-txt { color: #ff8a8a; }
 .ptt-text { margin-top: 10rpx; max-height: 8em; }
