@@ -142,12 +142,64 @@ var pluginManager = null;
  *   1) start 前若上一段还没收尾，先 stop() 推它去收尾，等 onStop 再发 start；
  *   2) 真撞上 -30011 不往上抛（页面会弹「录音启动失败」），按阶梯重试，超限才 reject。 */
 var shotBusy = false;          // 插件的上一次识别还没收尾（onStop 未到）
+var shotOnStartSeen = false;   // 本次单次录音是否已经真的起了（onStart 到了）——区分残响用
 var shotRetry = 0;             // 单次链路 -30011 重试次数（onStart 成功即清零）
 var shotRetryTimer = null;
 var shotIdleWaiters = [];      // 等「插件空闲」的回调，onStop 时统一唤醒
 var SHOT_BUSY_BACKOFF = [0, 400, 900, 1600];
 var SHOT_BUSY_MAX = SHOT_BUSY_BACKOFF.length - 1;
 var SHOT_IDLE_WAIT_MS = 1500;  // 等 onStop 的上限：等不到也试一次，由阶梯兜底
+
+/* 换模式的「旧段残响」：连续识别的 stop 发出后，onStop 常晚到几十到几百毫秒，
+ * 那时 contWanted 已经关了，这条 onStop 会落进单次录音这一侧，被当成「本段结束」——
+ * 于是起录瞬间就被判成空结果，界面弹「录音识别失败」。这里给 stop 记一笔账：
+ * 发 stop +1、收到 onStop -1；落进单次侧的那条只当「插件空闲」，不当本段结束。 */
+var pendingStops = 0;          // 已发 stop、还没回来 onStop 的段数
+var pendingSince = 0;          // 第一笔欠账的时刻（自愈用）
+var staleWaiters = [];         // 等旧段吐完的回调
+var STALE_SELFHEAL_MS = 800;   // 超过这个点还没等到 onStop：当作丢了，别把起录卡死
+
+function noteStopIssued() {
+  if (pendingStops === 0) pendingSince = Date.now();
+  pendingStops++;
+}
+
+function releaseStaleWaiters() {
+  var ws = staleWaiters;
+  staleWaiters = [];
+  for (var i = 0; i < ws.length; i++) {
+    try { ws[i](); } catch (e) { /* 忽略 */ }
+  }
+}
+
+function noteStopArrived() {
+  if (pendingStops > 0) {
+    pendingStops--;
+    if (pendingStops === 0) releaseStaleWaiters();
+  }
+}
+
+/** 欠账是否已清（含自愈）：清了返回 true */
+function staleGone() {
+  if (pendingStops > 0 && Date.now() - pendingSince > STALE_SELFHEAL_MS) {
+    console.warn('[asr-diag] 换模式残响超时未到（', STALE_SELFHEAL_MS, 'ms）→ 计数自愈，继续起录');
+    pendingStops = 0;
+    releaseStaleWaiters();
+    return true;
+  }
+  return pendingStops === 0;
+}
+
+/** 起录前等旧段吐完；最多等 ms，等不到照样往下走 */
+function waitStaleReleased(ms) {
+  return new Promise(function (resolve) {
+    if (staleGone()) { resolve(); return; }
+    var done = false;
+    var once = function () { if (done) return; done = true; resolve(); };
+    staleWaiters.push(once);
+    setTimeout(once, ms || 600);
+  });
+}
 
 function clearShotRetry() {
   if (shotRetryTimer) { clearTimeout(shotRetryTimer); shotRetryTimer = null; }
@@ -188,6 +240,7 @@ function issueShotStart(m) {
   m = m || pluginManager;
   if (!m) { rejectStart(new Error('录音实例不可用')); return; }
   startTimer = setTimeout(resolveStart, 2000);   // 兜底：个别机型不进 onStart
+  shotOnStartSeen = false;                       // 新的一次按下：还没起来，先别认 onStop
   try {
     m.start({ lang: 'zh_CN', duration: 60000 });
     shotBusy = true;
@@ -619,6 +672,7 @@ function bindPluginManager() {
     }
     console.log('[asr] plugin recorder started');
     shotBusy = true;
+    shotOnStartSeen = true;
     shotRetry = 0;
     resolveStart();
   };
@@ -668,6 +722,10 @@ function bindPluginManager() {
 
   m.onStop = function (res) {
     if (!alive()) { console.warn('[asr-diag] 忽略旧录音实例回调 | onStop | 代次 =', gen); return; }
+    // 这条 onStop 是不是「换模式时我们亲口叫停的那一段」的回声？
+    // 判据：确实欠着一笔 stop 的账，而且这一次按下还没真正起来（onStart 没到）。
+    var staleOnStop = pendingStops > 0 && !shotOnStartSeen;
+    if (staleOnStop) noteStopArrived();
     // 部分机型 onStop 的 result 为空，但 onRecognize 已经给过中间结果：
     // 这种情况下用最后一段中间结果兜底，避免「识别到了却没发出去」。
     // 连续模式只认本轮中间结果，绝不能回退到单次录音留下的 finalText（会把上一句话重复发出去）。
@@ -804,6 +862,12 @@ function bindPluginManager() {
       return;
     }
     markShotIdle();   // 单次链路：这一段识别真正收尾了，下一次 start 才允许发
+    if (staleOnStop) {
+      // 换模式的旧段回声：只把插件标回空闲，绝不当作「这一次按下录完了」
+      // （否则页面会立刻收到一条空结果，表现成「录音识别失败」）
+      console.log('[asr] 换模式残响 onStop | 只算插件空闲 | 不当本段结束 | 剩余欠账 =', pendingStops);
+      return;
+    }
     finishStop({
       text: t,
       filePath: finalPath,
@@ -974,11 +1038,14 @@ function startPlugin() {
   var m = ensurePluginManager();
   shotRetry = 0;
   clearShotRetry();
-  return new Promise(function (resolve, reject) {
-    startResolve = resolve;
-    startReject = reject;
-    // 上一段还没收尾就裸 start 必撞 -30011：先等插件空闲（onStop），再发 start
-    whenShotIdle(function () { issueShotStart(m); });
+  // 换模式刚叫停的旧段可能还没吐完：等它（最多 600ms），别拿它的走音当这一句
+  return waitStaleReleased(600).then(function () {
+    return new Promise(function (resolve, reject) {
+      startResolve = resolve;
+      startReject = reject;
+      // 上一段还没收尾就裸 start 必撞 -30011：先等插件空闲（onStop），再发 start
+      whenShotIdle(function () { issueShotStart(m); });
+    });
   });
 }
 
@@ -1439,6 +1506,7 @@ function stopContinuous() {
     contStopSeen = true;
     contSuppressStop = true;
     contSuppressAt = Date.now();
+    noteStopIssued();          // 这一声 stop 的回声要认出来，别让它冒充下一段的结束
     try { pluginManager.stop(); } catch (e) { contSuppressStop = false; }
   }
 }
