@@ -206,7 +206,7 @@
     <!-- 回复区浮在这条之上：最多 5 行，框内上滚回看，不占页面高度（不再把头像区顶掉） -->
     <view class="ptt-replies-wrap {{pttReplies.length ? '' : 'is-empty'}}" catchtap="noop">
       <scroll-view class="ptt-replies" scroll-y scroll-into-view="{{pttAnchor}}" scroll-with-animation="{{true}}">
-        <view class="ptt-reply {{item.speaking ? 'live' : ''}}" id="ptt-{{item.id}}"
+        <view class="ptt-reply {{item.speaking ? 'live' : ''}} {{item.role === 'user' ? 'mine' : ''}}" id="ptt-{{item.id}}"
               wx:for="{{pttReplies}}" wx:key="id" bindtap="onPttReplyTap" data-idx="{{index}}">
           <text class="ptt-reply-text">{{item.text}}</text>
           <text class="ptt-reply-tag" wx:if="{{item.speaking}}">播报中 · 点此停止</text>

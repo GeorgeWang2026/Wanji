@@ -3991,6 +3991,12 @@ Page({
     try {
       // onPartial：同声传译插件的实时累计文本，边录边写进输入框
       await asr.start(function (text) {
+        var said = String(text || '').trim();
+        if (said) {
+          // 有字了：记一次「听到声音」，把「没听到」的提示撤掉
+          self._pttVoiceAt = Date.now();
+          if (self.data.pttMode && self.data.pttHint) self.setData({ pttHint: '' });
+        }
         self.setData({
           input: text,
           ftUserText: text || '',
@@ -4009,10 +4015,22 @@ Page({
       }
       this._stopIdleHint();
       if (this.recTimer) clearInterval(this.recTimer);
+      this._pttVoiceAt = 0;
+      this._pttNoVoice = false;
       this.recTimer = setInterval(function () {
         var s = self.data.recSeconds + 1;
         self.setData({ recSeconds: s });
-        if (s >= 60) self.stopRecord();
+        // 对讲态：按住却一直没听到人说话，必须在界面上说出来，不能只躺在日志里
+        if (self.data.pttMode && !self._pttVoiceAt) {
+          if (s >= 6 && !self.data.pttHint) {
+            self.setData({ pttHint: '没听到声音，靠近点再说' });
+          }
+          if (s >= 30) {
+            self._pttNoVoice = true;
+            self.stopRecord();
+            return;
+          }
+        } else if (s >= 60) self.stopRecord();
       }, 1000);
     } catch (e) {
       console.error('[rec] 启动失败', e);
@@ -4116,6 +4134,10 @@ Page({
   /** 按下麦克风：进对讲态。清上一句「已发送」和待发草稿，回复历史保留可回看 */
   _pttEnter: function () {
     this._pttClearTimer();
+    // 上一句自己说的话先落进浮层，别一按麦克风就从眼前消失（主公要的是「最近两条都看得见」）
+    var prev = String(this.data.pttSentText || '').trim();
+    if (prev) this._pttPushReply(prev, 'mine:' + prev.slice(0, 12), 'user');
+    this._pttNoVoice = false;
     this.setData({
       pttMode: true,
       pttDraft: '',
@@ -4151,7 +4173,13 @@ Page({
     this._pttClearTimer();
     var text = String(this.data.input || '').trim();
     if (!text) {
-      // 按一下就松、一句都没识别出来：不发、不提示、不写记录
+      // 按一下就松、一句都没识别出来：不发、不写记录。
+      // 但「按住 30 秒一句没听到」要留一句人话，否则界面像死了一样。
+      if (this._pttNoVoice) {
+        this._pttNoVoice = false;
+        this.setData({ pttDraft: '', pttCountdown: 0, pttHint: '30 秒没听到声音，按一下麦克风再说一次' });
+        return;
+      }
       this.setData({ pttDraft: '', pttCountdown: 0, pttHint: '' });
       return;
     }
@@ -4217,11 +4245,12 @@ Page({
   /** 对讲回复逐条排：同一轮（exchange）只占一行，分段到了就换这一行的字。
    *  以 top.ai 是「本轮累计全文」，每变长一次都会来一遍；按轮次键合并，
    *  才不会出现「一句话拆成五六条、越往下越像重复」。 */
-  _pttPushReply: function (text, key) {
+  _pttPushReply: function (text, key, role) {
     var t = String(text || '').trim();
     if (!t) return;
     var arr = (this.data.pttReplies || []).slice();
     var k = String(key || '');
+    var r = role === 'user' ? 'user' : 'ai';
     var hit = -1;
     if (k) {
       for (var i = arr.length - 1; i >= 0; i--) {
@@ -4231,13 +4260,13 @@ Page({
     if (hit >= 0) {
       // 本轮已在页面上：只换文字，不动位置、不重设锚点，滚动条不跳
       if (arr[hit].text === t) return;
-      arr[hit] = { id: arr[hit].id, key: k, text: t, speaking: arr[hit].speaking };
+      arr[hit] = { id: arr[hit].id, key: k, role: arr[hit].role || r, text: t, speaking: arr[hit].speaking };
       this.setData({ pttReplies: arr });
       return;
     }
     var seq = (this._pttSeq || 0) + 1;
     this._pttSeq = seq;
-    arr.push({ id: 'r' + seq, key: k, text: t, speaking: false });
+    arr.push({ id: 'r' + seq, key: k, role: r, text: t, speaking: false });
     if (arr.length > 50) arr = arr.slice(arr.length - 50);
     this.setData({ pttReplies: arr, pttAnchor: 'ptt-r' + seq });
   },

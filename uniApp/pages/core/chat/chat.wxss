@@ -2698,6 +2698,13 @@
   border-color: rgba(190, 150, 255, .55);
   box-shadow: 0 0 18rpx rgba(150, 110, 240, .35);
 }
+/* 自己说过的那句：留在浮层里回看，靠右、浅一档，跟回复区分开 */
+.ptt-reply.mine {
+  margin-left: 96rpx;
+  background: rgba(150, 110, 240, .16);
+  border-color: rgba(190, 150, 255, .22);
+}
+.ptt-reply.mine .ptt-reply-text { color: rgba(255, 255, 255, .78); font-size: 27rpx; }
 .ptt-reply-text {
   display: block;
   color: rgba(255, 255, 255, .92);
