@@ -61,9 +61,9 @@ var PTT_MIN_CHARS = 2;      // 1 个字以下（含 1 个字）不自动发送�
 // 误触保护：这台机器上「点一下」和「按住说话」必须是两条路。
 // 按下先只记时间，按住超过 PTT_HOLD_MIN_MS 才建通道、起录音；
 // 没到门槛就松手＝误触，不建 WS、不起录音、不弹任何错。
-var PTT_HOLD_MIN_MS = 260;
-// 整段按住不到这个时长、又没识别出字：当作没说，静默收尾，不进待发区、不提示
-var PTT_TALK_MIN_MS = 700;
+var PTT_HOLD_MIN_MS = 300;
+// 第二道门：整段按住/录音时长不到这个数、又没识别出字＝这句没说成，静默收尾，绝不上传
+var PTT_TALK_MIN_MS = 800;
 
 // DF-63：等待期思考提示语三组词库（照抄 xiaoxuan.html _THINK_VERBS/_THINK_OBJS/_THINK_TAILS，各 6 条，组合 216）
 var THINK_VERBS = ['正在分析', '正在思考', '正在整理', '正在琢磨', '正在核对', '正在洞察'];
@@ -3963,6 +3963,7 @@ Page({
 
   /** 门槛到了、手指还按着：这才算真要说话——进对讲态、备好通道、起录音 */
   _pttArmStart: function () {
+    this._micArmedAt = Date.now();   // 真正开始说话的起点：收尾按这个算时长，别拿「按下」那一刻算
     // D-02：按下麦克风＝新一轮对讲——清掉上一句「已发送」与待发草稿，下方换成这一轮实时识别的字
     this._pttEnter();
     // D-02：通道复用——已经有一条就切到「只收发不收听」，没有才静默建。
@@ -3986,8 +3987,9 @@ Page({
 
   onMicHoldEnd: function () {
     var held = this._micHoldAt ? Date.now() - this._micHoldAt : 0;
+    // 真正说话的时长：从「过门槛、开始录」算起；一次短促的按-松，这个数会很小
+    var talkMs = this._micArmedAt ? Date.now() - this._micArmedAt : 0;
     this._micHolding = false;
-    // 一回事都没说成（连门槛都没到 / 刚过门槛就松）：进入冷却，挡住紧接着的连点
     if (held && held < PTT_TALK_MIN_MS) this._micCooldownUntil = Date.now() + 400;
     if (this._micHoldTimer) {
       // 没到门槛就松手：误触。什么都不留下——不建通道、不起录音、不弹错、不动界面。
@@ -3995,21 +3997,24 @@ Page({
       this._micHoldTimer = null;
       this._micArmed = false;
       this._micHoldAt = 0;
+      this._micArmedAt = 0;
       return;
     }
-    if (!this._micArmed) { this._micHoldAt = 0; return; }
+    if (!this._micArmed) { this._micHoldAt = 0; this._micArmedAt = 0; return; }
     this._micArmed = false;
     this._micHoldAt = 0;
+    this._micArmedAt = 0;
     if (this._micStarting) {
       // 手指比识别启动还快（刚过门槛就松）：只记一笔，等 start 落地立刻收，
       // 否则这条流会在没人按着的情况下一直录到 60 秒。
       this._micStopPending = true;
+      this._micPendingHeld = talkMs;   // 收尾时靠它判断「这句有没有说成」
       return;
     }
     if (!this.data.recording) return;
     // D-02：松手先停识别，拿到最终文字后不立刻发——进 5 秒可改可确认的待发区
     var self = this;
-    Promise.resolve(this.stopRecord({ release: true, held: held })).then(function () {
+    Promise.resolve(this.stopRecord({ release: true, held: talkMs })).then(function () {
       setTimeout(function () { self._pttAfterStop(); }, 120);
     });
   },
@@ -4062,7 +4067,9 @@ Page({
       if (this._micStopPending) {
         // 松手发生在起录之前：立刻收，别让这条流自己往下录
         this._micStopPending = false;
-        await this.stopRecord({ release: true });
+        var pHeld = this._micPendingHeld || 0;
+        this._micPendingHeld = 0;
+        await this.stopRecord({ release: true, held: pHeld });
         this._pttAfterStop();
         return;
       }
@@ -4108,9 +4115,14 @@ Page({
           showCancel: false
         });
       } else {
-        // 临时诊断：把插件/录音器回的原话带到界面上，模拟器上也能一眼看见
-        var short = String(msg || '').slice(0, 24);
-        wx.showToast({ title: short ? ('录音失败:' + short) : '录音启动失败', icon: 'none', duration: 4000 });
+        var isTool = false;
+        try { isTool = ((wx.getSystemInfoSync() || {}).platform === 'devtools'); } catch (e2) { isTool = false; }
+        if (isTool) {
+          // 开发者工具里没有可用的语音通道：把话说清，别让人把环境限制当成本身的 bug
+          wx.showToast({ title: '工具环境不支持语音，请用手机正式打开测试', icon: 'none', duration: 3000 });
+        } else {
+          wx.showToast({ title: '录音启动失败', icon: 'none' });
+        }
       }
     }
   },
@@ -4134,12 +4146,14 @@ Page({
       }
       var text = (r && r.text) || '';
       var filePath = (r && r.filePath) || '';
+      var dur = (r && r.duration) || 0;
 
       // FB-47：不再因时长 <1s / 文件过小直接判失败，先尽量拿到识别文本（短按也可能识别出内容）
-      // 但「按住不到 PTT_TALK_MIN_MS、又一句都没识别出来」＝误触/没说，直接静默收尾：
-      // 不去走整段识别（少一次网络往返，也就不会为一下误触点出「语音识别失败」）。
-      if (!text && filePath && held && held < PTT_TALK_MIN_MS) {
-        console.log('[ptt] 按住', held, 'ms 且无识别文本 → 误触，静默收尾');
+      // 但「说的时间不够（按住 < PTT_TALK_MIN_MS，或录音时长 < PTT_TALK_MIN_MS）、又一句都没识别出来」
+      // ＝这一下没说成：直接静默收尾，不上传、不弹框——连按时旧音频上传失败就是从这里来的。
+      var saidTooLittle = (held && held < PTT_TALK_MIN_MS) || (dur && dur < PTT_TALK_MIN_MS);
+      if (!text && (saidTooLittle || !filePath)) {
+        console.log('[ptt] 没说成（按住', held, 'ms / 录音', dur, 'ms）→ 静默收尾');
         return;
       }
       if (!text && filePath && !this._fileUsable(filePath)) {
