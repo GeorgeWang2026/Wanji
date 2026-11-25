@@ -4108,7 +4108,9 @@ Page({
           showCancel: false
         });
       } else {
-        wx.showToast({ title: '录音启动失败', icon: 'none' });
+        // 临时诊断：把插件/录音器回的原话带到界面上，模拟器上也能一眼看见
+        var short = String(msg || '').slice(0, 24);
+        wx.showToast({ title: short ? ('录音失败:' + short) : '录音启动失败', icon: 'none', duration: 4000 });
       }
     }
   },
@@ -4138,6 +4140,12 @@ Page({
       // 不去走整段识别（少一次网络往返，也就不会为一下误触点出「语音识别失败」）。
       if (!text && filePath && held && held < PTT_TALK_MIN_MS) {
         console.log('[ptt] 按住', held, 'ms 且无识别文本 → 误触，静默收尾');
+        return;
+      }
+      if (!text && filePath && !this._fileUsable(filePath)) {
+        // 连按时上一段交回来的 tempFilePath 可能已经被回收：拿它去上传必然 uploadFile:fail file path invalid。
+        // 这种情况＝这一段没录到东西，静默收场，不弹「语音识别失败」。
+        console.warn('[asr] 录音文件不可用，按空结果处理 | path =', filePath);
         return;
       }
       if (!text && filePath) {
@@ -4193,7 +4201,21 @@ Page({
 
   /** FB-47：识别「太短 / 没录到声音」类结果，归为空结果静默处理，绝不弹「语音识别失败」 */
   _isAsrShortErr: function (msg) {
-    return /too short|太短|没听清|没有录到声音|没录到声音|录音时间过短/i.test(String(msg || ''));
+    return /too short|太短|没听清|没有录到声音|没录到声音|录音时间过短|uploadFile:fail|file path invalid|path invalid|文件不存在|no such file|无效的文件/i
+      .test(String(msg || ''));
+  },
+
+  /** 录音临时文件是否真的还在：连按时旧路径常已被回收，拿去上传只会 uploadFile:fail */
+  _fileUsable: function (path) {
+    var p = String(path || '');
+    if (!p) return false;
+    try {
+      var fs = wx.getFileSystemManager();
+      if (fs && typeof fs.accessSync === 'function') { fs.accessSync(p); return true; }
+    } catch (e) {
+      return false;
+    }
+    return true;
   },
 
   /* ================= D-02：对讲模式（长按麦克风） ================= */
