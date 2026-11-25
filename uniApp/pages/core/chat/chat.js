@@ -4337,12 +4337,24 @@ Page({
       return;
     }
     // 发出后：下方留原文＋「已发送」，一直到下一次按下麦克风才清空
+    // 同时立刻给一句「已发出，正在处理…」——不等服务端、不等模型，
+    // 让人一眼知道消息出去了、在等回话，而不是以为界面死了。
     this.setData({
-      pttDraft: '', pttCountdown: 0, pttHint: '',
+      pttDraft: '', pttCountdown: 0, pttHint: '已发出，正在处理…',
       pttSentText: text, pttSentMark: true, input: text
     });
     this._voiceSend = true;
     this.onSendTap();
+    // 20 秒还没有一个字回来：把话说清「不是你没发出去，是服务器没回」，
+    // 免得人一直盯着「正在处理」以为界面卡死。
+    var self = this;
+    if (this._pttWaitTimer) clearTimeout(this._pttWaitTimer);
+    this._pttWaitTimer = setTimeout(function () {
+      self._pttWaitTimer = null;
+      if (self.data.pttHint === '已发出，正在处理…') {
+        self.setData({ pttHint: '还没收到回复：消息已经发出去，服务器那边没有回话' });
+      }
+    }, 20000);
   },
 
   /** 对讲回复逐条排：同一轮（exchange）只占一行，分段到了就换这一行的字。
@@ -4351,6 +4363,11 @@ Page({
   _pttPushReply: function (text, key, role) {
     var t = String(text || '').trim();
     if (!t) return;
+    // 第一条回复到了：把「已发出，正在处理…」撤掉，别让状态和在跑的事对不上
+    if (role !== 'user' && this.data.pttHint === '已发出，正在处理…') {
+      if (this._pttWaitTimer) { clearTimeout(this._pttWaitTimer); this._pttWaitTimer = null; }
+      this.setData({ pttHint: '' });
+    }
     var arr = (this.data.pttReplies || []).slice();
     var k = String(key || '');
     var r = role === 'user' ? 'user' : 'ai';
