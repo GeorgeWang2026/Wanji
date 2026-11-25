@@ -683,7 +683,9 @@ Page({
     });
 
     this._ft = freeTalk.create({
-      sessionId: this.agentSessionId,   // DF-104：续用页面进入建立的会话
+      // D-02：对讲态不复用页面那条会话——那条会话历史/草稿一大坨，服务端 ready 之后
+      // 紧接着推草稿就断，客户端只看到「ready 后 3～5ms 1006」。对讲不需要续聊，另起一条干净的。
+      sessionId: noListen ? '' : this.agentSessionId,   // DF-104：续用页面进入建立的会话
       noListen: !!noListen,             // D-02：对讲态只收发、不开麦
       onState: function (state) {
         if (state === 'failed' || state === 'closed' || state === 'idle') {
@@ -788,6 +790,11 @@ Page({
       onReady: function (data) {
         var sid = data && data.session_id;
         if (!sid) return;
+        // D-02：对讲通道是独立会话，绝不回写页面会话（否则下一次正式提问会挂到对讲那条会话上）
+        if (noListen) {
+          console.log('[ft] 对讲独立会话 | session_id =', sid);
+          return;
+        }
         self.agentSessionId = sid;
         self.setData({ agentSessionId: sid });
         // 同步 freeTalk 层字段（与 _restartSession 口径一致），供重连/扣费关联
