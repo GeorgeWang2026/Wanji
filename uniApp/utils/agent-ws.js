@@ -363,7 +363,10 @@ AgentChannel.prototype._onClose = function (ev) {
   this._clearReadyTimer();
   this._clearStableTimer();
   this._task = null;
-  console.warn('[agent-ws] close | code =', (ev && ev.code), '| reason =', (ev && ev.reason) || '-');
+  var readyMs = this._readyAt ? (Date.now() - this._readyAt) : -1;
+  console.warn('[agent-ws] close | code =', (ev && ev.code), '| reason =', (ev && ev.reason) || '-',
+    '| 距 ready =', readyMs, 'ms | 生成中 =', this._generating ? 'yes' : 'no',
+    '| 已收字幕 =', String(this._assistantText || '').length);
 
   // ready 后 5 秒内就断＝连接不稳：界面不能一直停在「生成中」，
   // 连断两次就把状态拉回空闲并说明，别让人对着「她在生成中」干等。

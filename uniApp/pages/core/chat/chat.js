@@ -2933,7 +2933,8 @@ Page({
       return;
     }
     // DF-141：自由对话态下按「卡集里有没有卡」分流——有卡原样走旧链路，无卡交服务端识别
-    if (this._df141RouteSend(text)) return;
+    // D-02：对讲态只走 ws 通道，这条分流（会打到 /chat）直接跳过
+    if (!this.data.pttMode && this._df141RouteSend(text)) return;
     this._maybeSendShort(text);
   },
 
@@ -2969,6 +2970,8 @@ Page({
     else if (inPtt) { try { this._ft.setNoListen(true); } catch (e) { /* 忽略 */ } }
     var tries = 0;
     var push = function () {
+      // 通道被丢掉（断线收口时 exitFreeTalk 会置空）就再建一条，别拿着空引用干等
+      if (!self._ft) self.enterFreeTalk(true, inPtt);
       var ft = self._ft;
       // D-02：等通道真正就绪（已握手、非空闲态）再发；只判对象存在会把这句话丢给还没握手的连接
       if (ft && ft.isReady && ft.isReady()) {
@@ -2976,6 +2979,12 @@ Page({
         return;
       }
       if (tries++ < 60) { setTimeout(push, 250); return; }
+      // D-02：对讲态只走 ws 通道，绝不回落 /chat 正式接口（那会弹「加速处理中」并扣积分）。
+      // 等不到通道就把这句话放回待发区，人再按一次或点「立即发送」即可。
+      if (inPtt) {
+        self.setData({ pttDraft: text, pttSentText: '', pttSentMark: false, input: text, pttHint: '连接还没恢复，这句没发出去，稍后再按一次' });
+        return;
+      }
       // 通道连不上才回落旧链路，避免这句话彻底丢掉
       self.startFlow(text);
     };
