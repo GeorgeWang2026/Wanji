@@ -1003,6 +1003,7 @@ FreeTalk.prototype._maybeResumeAsr = function (reason) {
 FreeTalk.prototype._resumeAsr = function (reason) {
   if (!this._active || !this._asrPaused) return;
   this._asrPaused = false;
+  this._pauseGuardHits = 0;
   this._clearPauseGuard();
   this._setCountdown(-1);   // 恢复瞬间不该残留上一段的倒计时
   this._segLock = '';
@@ -1025,7 +1026,17 @@ FreeTalk.prototype._armPauseGuard = function () {
     self._pauseGuardTimer = null;
     if (!self._active || !self._asrPaused) return;
     if (tts.isPlaying() || self._aiQueue.length) {
-      console.warn('[ft-diag] 收音暂停超过', ASR_PAUSE_MAX_MS / 1000, 's 但音频仍在播，继续等待');
+      self._pauseGuardHits = (self._pauseGuardHits || 0) + 1;
+      console.warn('[ft-diag] 收音暂停超过', ASR_PAUSE_MAX_MS / 1000, 's 但音频仍在播，继续等待 | 第', self._pauseGuardHits, '次');
+      // 连续两轮（约 30 秒）还没播完：音频上下文基本是卡死了。
+      // 弃掉这段播报先回麦——宁可少听一句，也不能让麦克风被按死，人说什么都没反应。
+      if (self._pauseGuardHits >= 2) {
+        try { tts.stop(); } catch (e) { /* 忽略 */ }
+        self._aiQueue.length = 0;
+        self._notifyStatus('这段播报卡住了，先继续听');
+        self._resumeAsr('播报卡死兜底');
+        return;
+      }
       // 长时间不回麦：界面上说一声，别让人以为卡死了（30 秒最多提示一次）
       if (!self._pauseNoticeAt || Date.now() - self._pauseNoticeAt > 30000) {
         self._pauseNoticeAt = Date.now();

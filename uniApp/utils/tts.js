@@ -113,15 +113,17 @@ function playNext(mySeq) {
 
   // 音频上下文卡死（不触发 onPlay/onEnded/onError）时，不能让 playing 永久为 true：
   // 那会让自由对话把所有识别中间结果当成「播报中的回录」而永不上屏。
+  // 超时按句子长短给：固定 30 秒太长，卡住时麦克风会被按死半分钟，人说什么都听不见。
   clearSegTimer();
+  var segLimit = Math.min(20000, Math.max(8000, String(seg).length * 400 + 4000));
   segTimer = setTimeout(function () {
     segTimer = null;
     if (mySeq !== seq) return;
-    console.warn('[tts-diag] 单段播报 30s 未结束，判定音频上下文卡死，跳过该段');
+    console.warn('[tts-diag] 单段播报', Math.round(segLimit / 1000), 's 未结束，判定音频上下文卡死，跳过该段');
     notify('skip', { text: seg });
     destroyCtx();
     playNext(mySeq);
-  }, 30000);
+  }, segLimit);
 }
 
 /**
