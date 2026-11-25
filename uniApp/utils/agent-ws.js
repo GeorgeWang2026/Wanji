@@ -342,6 +342,11 @@ AgentChannel.prototype._onFrame = function (raw) {
     return;
   }
   if (type === 'system.notice') {
+    // 服务端推来的提示（含后端鉴权/权限类文案）：原文必须打出来，
+    // 否则这类话只显示在界面上，Console 里只剩长度，回头无从定位。
+    console.log('[agent-ws] notice | code =', (data && data.code) || '-',
+      '| level =', (data && data.level) || '-',
+      '| message =', (data && data.message) || '');
     try { this.onNotice(data); } catch (e) { /* 忽略 */ }
     return;
   }
@@ -350,6 +355,8 @@ AgentChannel.prototype._onFrame = function (raw) {
     return;
   }
   if (type === 'error') {
+    console.warn('[agent-ws] error 帧 | code =', (data && data.code) || '-',
+      '| message =', (data && data.message) || '-');
     try { this.onError(new Error(data.message || '智能体返回错误'), data); } catch (e) { /* 忽略 */ }
     return;
   }
