@@ -686,10 +686,11 @@ Page({
       idleQuote: null,
       hintQuote: null,
       inputOpen: false,
-      topOpen: true,
-      pttReplies: []          // DF-163：进自由对话先清空上一轮的问答，别把旧话题带进来
+      topOpen: true
+      // D-02：问答记录不在这里清——对讲与自由对话共用同一份，
+      // 切皮肤（点头像/按麦克风）必须还能看到刚才聊的；只有「重新开始」才清。
     });
-    this._ftLogTurn = '';     // DF-163：本轮账本归零
+    this._ftLogTurn = '';     // 本轮账本归零（只影响「自己那句是否重复入库」）
 
     this._ft = freeTalk.create({
       // D-02：对讲态不复用页面那条会话——那条会话历史/草稿一大坨，服务端 ready 之后
@@ -2791,8 +2792,13 @@ Page({
           skillActive: { qimen: false, bazi: false, meihua: false, stock: false },
           freeMode: false,
           freeQuestion: '',
-          sessionLog: []         // DF-104：清空旧会话记录，等新 session 重新拉取
+          sessionLog: [],        // DF-104：清空旧会话记录，等新 session 重新拉取
+          // D-02：两套皮肤共用的问答记录，只在这里（重新开始）清
+          pttReplies: [], pttDraft: '', pttSentText: '', pttCountdown: 0, pttHint: '',
+          showDeepDraft: false, deepDraft: '', deepDraftVersion: 0
         });
+        self._ftLogTurn = '';
+        self._pttSeq = 0;
         tts.stop(true);
         self._ttsText = '';
         self._formalTts = false;   // DF-72：重新开始后清空正式解读收尾状态
