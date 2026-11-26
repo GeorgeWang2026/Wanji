@@ -57,7 +57,7 @@
       </view>
 
       <!-- DF-104：置顶「当前问题」草稿确认区（DEEP_DRAFT 通知写入）；放弃即清空草稿 -->
-      <view class="deep-draft-bar" wx:if="{{showDeepDraft && !freeTalk}}">
+      <view class="deep-draft-bar" wx:if="{{showDeepDraft && !pttMode}}">
         <text class="ddb-label">当前问题</text>
         <view class="ddb-text">{{deepDraft}}</view>
         <view class="ddb-actions">
@@ -90,7 +90,7 @@
       </view>
 
       <!-- DF-72：免费引导流 → 手动确认进入深度解读（口述/语音不算授权，必须点此按钮） -->
-      <view class="free-cta" wx:if="{{freeMode && !pinned && !sending && !typing && !freeTalk}}">
+      <view class="free-cta" wx:if="{{freeMode && !pinned && !sending && !typing}}">
         <view class="free-cta-tip">已为你记录问题，准备好后点击下方按钮开始深度解读</view>
         <view class="free-cta-btn" hover-class="free-cta-btn-press" catchtap="onFreeConfirm">开始解读 · 消耗 {{deepReadingCost}} 积分</view>
       </view>
@@ -128,7 +128,7 @@
       </view>
 
       <!-- 无置顶内容时，绑定标签仍留在面板底部（参考页 #boundTags 的静态位置） -->
-      <view class="bound-tags" wx:if="{{!pinned && !freeTalk && chips.length > 0}}">
+      <view class="bound-tags" wx:if="{{!pinned && chips.length > 0}}">
         <view class="bound-tag {{item.cls}}" wx:for="{{chips}}" wx:key="type"
               hover-class="bound-tag-press" catchtap="onChipTap" data-type="{{item.type}}">
           <text class="bt-icon">{{item.icon}}</text>
@@ -225,6 +225,25 @@
         <view class="ptt-empty" wx:if="{{pttReplies.length === 0}}">{{recording ? '松开手我再看你说了什么' : '这边等回复…'}}</view>
       </scroll-view>
     </view>
+
+    <!-- D-02｜DF-104：对讲态面板收着，草稿确认条直接挂在文字区顶上，不然扣积分那条路看不见入口 -->
+    <view class="ptt-draft" wx:if="{{showDeepDraft}}">
+      <text class="ptt-draft-label">当前问题</text>
+      <scroll-view class="ptt-draft-text" scroll-y><text>{{deepDraft}}</text></scroll-view>
+      <view class="ptt-draft-actions">
+        <view class="ptt-btn ghost" hover-class="press-zone" catchtap="onDeepDraftAbandon">放弃</view>
+        <view class="ptt-btn solid" hover-class="press-zone" catchtap="onDeepDraftSubmit">确认咨询 · 扣 {{deepReadingCost}} 积分</view>
+      </view>
+    </view>
+
+    <!-- 对讲态也要看得见排盘卡：一条可横滑的窄行，点开就是那张卡，不展开面板 -->
+    <scroll-view class="ptt-chips {{chips.length ? '' : 'is-empty'}}" scroll-x wx:if="{{chips.length}}">
+      <view class="bound-tag {{item.cls}}" wx:for="{{chips}}" wx:key="type"
+            hover-class="bound-tag-press" catchtap="onChipTap" data-type="{{item.type}}">
+        <text class="bt-icon">{{item.icon}}</text>
+        <text class="bt-detail" wx:if="{{item.detail}}">{{item.detail}}</text>
+      </view>
+    </scroll-view>
 
     <view class="ptt-head">
       <block wx:if="{{recording}}"><text class="ptt-dot">●</text><text class="ptt-head-txt">正在聆听 {{recSeconds}}s · 松手结束</text></block>

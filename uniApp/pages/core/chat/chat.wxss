@@ -2742,6 +2742,19 @@
   background: rgba(255, 93, 93, .10);
   border-color: rgba(255, 93, 93, .45);
 }
+/* 对讲态排盘卡窄行：横滑一行，高度跟着标签走 */
+.ptt-chips { white-space: nowrap; margin-bottom: 8rpx; }
+.ptt-chips.is-empty { display: none; }
+.ptt-chips .bound-tag { display: inline-flex; margin-right: 10rpx; }
+
+/* 对讲态草稿确认条：一条窄条，最多 4 行内滚，不把回复区顶走 */
+.ptt-draft { margin-bottom: 10rpx; padding: 12rpx 16rpx; border-radius: 16rpx;
+  background: rgba(150, 110, 240, .14); border: 1rpx solid rgba(190, 150, 255, .28); }
+.ptt-draft-label { display: block; color: rgba(200, 170, 255, .9); font-size: 22rpx; margin-bottom: 6rpx; }
+.ptt-draft-text { max-height: 5em; }
+.ptt-draft-text text { color: rgba(255, 255, 255, .9); font-size: 26rpx; line-height: 1.5; word-break: break-all; }
+.ptt-draft-actions { display: flex; justify-content: flex-end; margin-top: 10rpx; }
+
 .ptt-head { display: flex; align-items: center; flex-wrap: wrap; }
 .ptt-dot { color: #ff5d5d; font-size: 22rpx; margin-right: 10rpx; }
 /* 提示可能一句放不下：允许折行，别把后半句切掉 */
