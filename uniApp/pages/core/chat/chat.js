@@ -686,8 +686,10 @@ Page({
       idleQuote: null,
       hintQuote: null,
       inputOpen: false,
-      topOpen: true
+      topOpen: true,
+      pttReplies: []          // DF-163：进自由对话先清空上一轮的问答，别把旧话题带进来
     });
+    this._ftLogTurn = '';     // DF-163：本轮账本归零
 
     this._ft = freeTalk.create({
       // D-02：对讲态不复用页面那条会话——那条会话历史/草稿一大坨，服务端 ready 之后
@@ -730,12 +732,20 @@ Page({
         // D-02：对讲态把每条回复按到达顺序排进上方回复区；同一轮（同一个 exchange）只占一行，
         // 流式分段变长就把那一行的文字换掉，不往下再堆一条
         // DF-163：谁答的就署谁的名（服务端若带 served_by 就换标签，没带默认玄机子）
-        if (self.data.pttMode && top && top.ai) self._pttPushReply(top.ai, top.id, 'ai', top.served_by || top.from || '');
+        if ((self.data.pttMode || self.data.freeTalk) && top && top.ai) {
+          self._pttPushReply(top.ai, top.id, 'ai', top.served_by || top.from || '');
+        }
+        // DF-163：自由对话也留痕——本轮自己说的那句先落一行，回答再落一行，翻得回去
+        if (self.data.freeTalk && top && top.user && top.id && top.id !== self._ftLogTurn) {
+          self._ftLogTurn = top.id;
+          self._pttPushReply(top.user, 'u:' + top.id, 'user');
+        }
       },
       // AI 字幕逐句上屏：free-talk 在每一句开始播报时回调，与播报队列同一分段、同一时刻；
       // 不再随流式 delta 整体刷新，避免整段回复一次性铺满。
       onAiText: function (text) {
-        self.setData({ ttsText: String(text || ''), ttsLabel: '玄机子' });
+        // DF-163：角标别被逐句上屏刷回默认名，谁答的还写谁
+        self.setData({ ttsText: String(text || ''), ttsLabel: self.data.ttsLabel || '玄机子' });
       },
       // 发送倒计时：直接显示在用户文字区尾部（小字，复用现有位置，不新增控件）
       onCountdown: function (text) {
@@ -762,11 +772,12 @@ Page({
         if (on) self._startMouth(); else self._stopMouth();
         // D-02：回复区标出「正在播这一条」，点它就能停
         var arr = self.data.pttReplies || [];
-        if (self.data.pttMode && arr.length) {
+        if ((self.data.pttMode || self.data.freeTalk) && arr.length) {
           var last = arr.length - 1;
           if (!!arr[last].speaking !== !!on) {
             var copy = arr.slice();
-            copy[last] = { id: copy[last].id, text: copy[last].text, speaking: !!on };
+            copy[last] = { id: copy[last].id, key: copy[last].key, role: copy[last].role,
+                           text: copy[last].text, who: copy[last].who, speaking: !!on };
             self.setData({ pttReplies: copy });
           }
         }

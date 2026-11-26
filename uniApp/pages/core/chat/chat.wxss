@@ -2685,6 +2685,15 @@
   border-color: transparent;
   box-shadow: none;
 }
+/* DF-163：自由对话的问答区——在流里占位、不压头像，翻得回去；太高就在框内滚 */
+.ft-replies {
+  flex: 0 0 auto;
+  margin: 8rpx 32rpx 0;
+  max-height: 40vh;
+  padding: 4rpx 8rpx;
+}
+.ft-replies-scroll { max-height: 40vh; }
+
 /* 高度跟着内容走：一两条就一小块，长了最多占 46vh 再框内滚动（不再固定 300rpx 空一大片） */
 .ptt-replies { height: auto; max-height: 46vh; }
 .ptt-replies-wrap.is-empty .ptt-replies { height: auto; min-height: 0; }
