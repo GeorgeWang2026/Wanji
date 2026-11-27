@@ -1202,14 +1202,13 @@ FreeTalk.prototype._setCountdown = function (remain, total) {
   // 0.5s 粒度：短档 1、中档 1.5/2、长档 3/4/5，任何两档的起始数字都不同
   var sec = Math.max(0.5, Math.ceil(remain / 500) / 2);
   var secStr = sec % 1 === 0 ? String(sec) : sec.toFixed(1);
-  // ft-diag16：分档已改为 5/6/7/9/10s，文案阈值同步按新档位重排（否则 5~10s 全落进同一档）
-  var tag = totalMs >= 9000 ? '等你想完…' : (totalMs >= 6000 ? '即将发送…' : '快发…');
-  var s = tag + secStr;
+  // DF-117：固定文案「n 秒后发出」（原来的分档短语去掉，数字仍是 0.5s 粒度）
+  var s = secStr + ' 秒后发出';
   this._countdownOn = true;
   if (s === this._countText) return;
   this._countText = s;
   console.log('[ft-diag] 发送倒计时 | 剩余 =', remain + 'ms', '| 阈值 =', totalMs + 'ms',
-    '| 档位文案 =', tag, '| 显示 =', s);
+    '| 显示 =', s);
   try { this.onCountdown(s); } catch (e) { /* 忽略 */ }
 };
 

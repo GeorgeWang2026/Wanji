@@ -161,7 +161,8 @@
  * AI 回复显示在下方既有 .tts-lines / .tts-body 里（2~15 行封顶）。
  */
 .pc-empty-hint.ft-user-line {
-  padding: 24rpx 12rpx;             /* 12px 6px */
+  /* DF-117：底部多留 6rpx（3px），让左下字数、右下倒计时与上方文字拉开一点 */
+  padding: 24rpx 12rpx 30rpx;
   font-size: 26rpx;                 /* 13px */
   line-height: 1.5;
   color: #e8dff5;
