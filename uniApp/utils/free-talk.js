@@ -798,6 +798,7 @@ FreeTalk.prototype._ensureAsr = function (opts) {
           self._segLen = t.length;
           if (show) console.log('[ft-diag] partial#' + n, '| len =', t.length, '(+' + grew + ')',
             '| 段锁 = show → 上屏');
+          self._bargeStop();   // DF-110：确认是用户在说，立刻停播，别等他讲完
           self._logUser(t, false);
           return;
         }
@@ -817,6 +818,7 @@ FreeTalk.prototype._ensureAsr = function (opts) {
         self._segLock = 'show';
         self._segLen = t.length;
         console.log('[ft] 段锁定 | lock = show（本段后续 partial 直接上屏）| len =', t.length);
+        self._bargeStop();   // DF-110：确认是用户新内容，立刻停播
         self._logUser(t, false);
       },
       onCountdown: function (remain, total) {
@@ -972,27 +974,20 @@ FreeTalk.prototype._speaking = function () {
   return tts.isPlaying() || Date.now() < this._tailUntil;
 };
 
-/* ---------------- 播报期间暂停收音（主防线） ---------------- */
+/* ---------------- 播报期间（DF-110 起）不再停收音 ---------------- */
 
-/** 播报开始：停掉收音。回声判据仍保留，只用于恢复瞬间的兜底 */
+/**
+ * DF-110：播报期间保持麦克风开着。
+ * 回录用「已播文本表 + 相似度」判掉（_echoCheck 本来就一直在跑），
+ * 这样用户随时开口都能立刻被采到，而不是等播报完再开麦。
+ * 只撤掉倒计时，不碰识别、不丢半句。
+ */
 FreeTalk.prototype._pauseAsr = function (reason) {
-  if (!this._active || this._asrPaused) return;
-  // 开场问候是预录欢迎语：不暂停收音，否则用户进入后的第一句话会被整段吃掉
-  if (this._preRoll) {
-    console.log('[ft] 收音保持 | 问候语预录期，不暂停 | +' + (Date.now() - this._t0) + 'ms');
-    return;
-  }
-  this._asrPaused = true;
+  if (!this._active) return;
+  this._setCountdown(-1);
   this._clearSilence();
-  this._setCountdown(-1);   // 播报开始：录音侧的发送倒计时立即撤掉
-  var ok = false;
-  try { ok = asr.pauseContinuous(reason); } catch (e) { ok = false; }
-  // 暂停瞬间还在识别的半句属于播报回录，清掉不留残影
-  this._dropInterim();
-  this._segLock = '';
-  console.log('[ft] 收音暂停 | reason =', reason || '-', '| 插件已停 =', ok ? 'yes' : 'no',
-    '| 待播段 =', this._aiQueue.length, '| +' + (Date.now() - this._t0) + 'ms');
-  this._armPauseGuard();
+  console.log('[ft] 播报期保持收音 | reason =', reason || '-',
+    '| 回录由已播文本表判定 | +' + (Date.now() - this._t0) + 'ms');
 };
 
 /** 恢复收音：只有播报队列彻底空闲（无 playing、无待播段）且回复已收完才叫用 */
@@ -1563,6 +1558,18 @@ FreeTalk.prototype._echoCheck = function (text, strict) {
     }
   }
   return out;
+};
+
+/** DF-110：用户一开口就停播，但麦克风不动、识别不断——这句继续采，final 到了整句送出 */
+FreeTalk.prototype._bargeStop = function () {
+  if (!this._speaking()) return;
+  this._aiQueue.length = 0;
+  this._sayPending = '';
+  this._tailUntil = 0;
+  if (this._sayHoldTimer) { clearTimeout(this._sayHoldTimer); this._sayHoldTimer = null; }
+  try { tts.stop(true); } catch (e) { /* 忽略 */ }
+  this._lastSpeechEndAt = Date.now();
+  console.log('[ft] 用户开口 → 立即停播（收音保持）| +' + (Date.now() - this._t0) + 'ms');
 };
 
 /** 打断：停播 + 丢弃未播内容（不自动续播），随后把这句话当新输入立即发出 */

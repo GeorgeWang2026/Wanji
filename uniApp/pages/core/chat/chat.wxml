@@ -104,7 +104,17 @@
       <!-- DF-72：自由对话区作为一个整体，用户语音转文字输入区紧贴下方 AI 语音播报卡片 -->
       <view class="pc-empty-hint {{freeTalk ? 'ft-user-line' : ''}}" id="pcEmptyHint"
             wx:if="{{freeTalk || (!pinned && !sentVisible)}}">
-        <block wx:if="{{freeTalk}}"><text class="ft-mic {{ftTurnHint ? 'blink' : ''}}" wx:if="{{ftTurnHint}}">●</text>{{ftUserText}}<text class="ft-countdown" wx:if="{{ftCountdown}}">{{ftCountdown}}</text><view class="ft-user-clear" wx:if="{{ftUserText && ftPhase === 'listening'}}" catchtap="onRecUserClear">×</view></block>
+        <view class="ft-user-row" wx:if="{{freeTalk}}">
+          <!-- DF-110：小绿点常亮（等待时缓慢闪），右边空着时提示「您随时可以说话」 -->
+          <text class="ft-mic blink">●</text>
+          <scroll-view class="ft-user-text {{ftTextLong ? 'is-long' : ''}}"
+                       wx:if="{{ftUserText}}" scroll-y scroll-top="{{ftScrollTop}}">
+            <text>{{ftUserText}}</text>
+          </scroll-view>
+          <text class="ft-user-idle" wx:else>您随时可以说话</text>
+          <text class="ft-countdown" wx:if="{{ftCountdown}}">{{ftCountdown}}</text>
+          <view class="ft-user-clear" wx:if="{{ftUserText && ftPhase === 'listening'}}" catchtap="onRecUserClear">×</view>
+        </view>
         <block wx:elif="{{idleQuote}}">
           <text class="idle-quote-text">{{idleQuote.text}}</text>
           <text class="idle-quote-translation" wx:if="{{idleQuote.translation}}">{{idleQuote.translation}}</text>
@@ -113,7 +123,8 @@
       </view>
 
       <!-- 语音字幕区（对应参考页 #ttsLines / #ttsBody） -->
-      <view class="tts-lines" id="ttsLines" wx:if="{{typing || ttsText || (freeTalk && ftPhase === 'thinking')}}">
+      <!-- DF-110：自由对话里藏掉这块——回复已经落在下方聊天记录浮层里，再显示一遍就是重复 -->
+      <view class="tts-lines" id="ttsLines" wx:if="{{!freeTalk && (typing || ttsText)}}">
         <view class="tts-body {{ttsMin ? 'min' : ''}}" id="ttsBody" bindtap="onTtsTextTap">
           <view class="thinking-marquee" wx:if="{{typing || (freeTalk && ftPhase === 'thinking')}}">
             <block wx:if="{{hintQuote}}">

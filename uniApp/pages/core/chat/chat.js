@@ -323,6 +323,8 @@ Page({
     /* ---- DF-97：头像连续对话通道（不建正式提问、不计费） ---- */
     freeTalk: false,       // 通道是否开启
     ftUserText: '',        // 用户最近一句话（网站 #pcEmptyHint / _ulSet 口径）
+    ftTextLong: false,     // DF-110：识别文字超过约 6 行 → 固定高度、框内滚
+    ftScrollTop: 0,        // DF-110：每次刷新往上加，让滚动条跟到最后一行
     ftCountdown: '',       // 用户文字区尾部的发送倒计时（小字，空 = 不显示）
     ftStatus: '',          // 通道状态文案（正在连接/思考/回答…）
     ftPhase: '',           // connecting | listening | thinking | speaking（光圈/脉冲判定用）
@@ -732,8 +734,11 @@ Page({
         var list = items || [];
         // 网站口径：#pcEmptyHint 只显示用户最近一句话；AI 文字进 .tts-lines/#ttsBody
         var top = list[0] || null;
+        var fp = self._ftTextPatch(top ? (top.user || '') : '');
         self.setData({
-          ftUserText: top ? (top.user || '') : '',
+          ftUserText: fp.ftUserText,
+          ftTextLong: fp.ftTextLong,
+          ftScrollTop: fp.ftScrollTop,
           // DF-163：播报角标跟着答的人走，默认玄机子
           ttsLabel: self._whoOf(top && (top.served_by || top.from))
         });
@@ -774,7 +779,8 @@ Page({
       onStatus: function (text) {
         var s = String(text || '');
         if (!s) return;
-        self.setData({ ftUserText: s, ftCountdown: '' });
+        var fp = self._ftTextPatch(s);
+        self.setData({ ftUserText: fp.ftUserText, ftTextLong: fp.ftTextLong, ftScrollTop: fp.ftScrollTop, ftCountdown: '' });
       },
       onSpeaking: function (on) {
         self.setData({ speaking: !!on });
@@ -4112,9 +4118,12 @@ Page({
           self._pttVoiceAt = Date.now();
           if (self.data.pttMode && self.data.pttHint) self.setData({ pttHint: '' });
         }
+        var fp2 = self._ftTextPatch(text || '');
         self.setData({
           input: text,
-          ftUserText: text || '',
+          ftUserText: fp2.ftUserText,
+          ftTextLong: fp2.ftTextLong,
+          ftScrollTop: fp2.ftScrollTop,
           canClear: (text || '').trim().length > 0,
         });
       });
@@ -4423,6 +4432,13 @@ Page({
         self.setData({ pttHint: '还没收到回复：消息已经发出去，服务器那边没有回话' });
       }
     }, 20000);
+  },
+
+  /** DF-110：识别文字每次刷新都算一次「是否超过 6 行」，并把滚动条顶到最后一行 */
+  _ftTextPatch: function (text) {
+    var s = String(text || '');
+    this._ftScrollTop = (this._ftScrollTop || 0) + 9999;
+    return { ftUserText: s, ftTextLong: s.length > 90, ftScrollTop: this._ftScrollTop };
   },
 
   /** 对讲回复逐条排：同一轮（exchange）只占一行，分段到了就换这一行的字。

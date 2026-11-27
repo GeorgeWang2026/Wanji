@@ -166,17 +166,42 @@
   line-height: 1.5;
   color: #e8dff5;
   text-align: left;
-  /* 用户明确要求：识别到多少显示多少，不省略号截断，超宽自动换行、多行显示。
-     高度随行数自然增长，由外层 .panel-body 自身的纵向滚动兜住，
-     不新增滚动容器、不改面板结构与尺寸。 */
-  /* 语音态：识别文字最多三行，超出滚/省略，右侧 ✕ 整块清空 */
+  /* DF-110：文字区交给里面那行（绿点＋文字）自己排版，
+     外层不再做 3 行截断——原来 -webkit-line-clamp 会把后面几行吃掉。 */
   white-space: normal;
   word-break: break-all;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  max-height: 3.6em;
+  overflow: visible;
+}
+
+/* DF-110：自由对话识别区——左边小绿点，右边「您随时可以说话」或实时文字 */
+.ft-user-row {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+}
+.ft-user-row .ft-mic {
+  flex: 0 0 auto;
+  margin-top: 10rpx;
+}
+.ft-user-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: 9em;      /* 6 行 × 1.5 行高，超出框内滚 */
+  line-height: 1.5;
+  word-break: break-all;
+}
+.ft-user-text.is-long {
+  height: 9em;
+}
+.ft-user-idle {
+  flex: 1 1 auto;
+  color: rgba(232, 223, 245, .72);
+}
+.ft-user-row .ft-countdown {
+  flex: 0 0 auto;
+}
+.ft-user-row .ft-user-clear {
+  flex: 0 0 auto;
 }
 
 /* 发送倒计时：跟在用户文字尾部的小字提示。
