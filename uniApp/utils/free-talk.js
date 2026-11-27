@@ -55,6 +55,8 @@ var ASR_PAUSE_MAX_MS = 15000; // 暂停上限：超过且音频已空闲则强�
 // 静默噪音闸门：插件在完全没人说话时也会回 1–2 个字（幻听/环境音）。
 // 中文最短的完整口语（「好的」「不是」）是 2 个字，1 个字几乎都不是有效输入，故取 2。
 var MIN_VOICE_CHARS = 2;
+// DF-118：识别区直接累积，满 1000 字就整段立即发出，不再等 1.2 秒收口，也不分块暂存
+var CUT_CHARS = 1000;
 // 字幕/播报合并：短句先攒着，与下一句一起出声，避免字幕一条条跳
 var SAY_MIN = 18;             // 单段最短长度（达到才交付播报）
 var SAY_MAX = 60;             // 单段最长长度（超过必须切）
@@ -810,6 +812,7 @@ FreeTalk.prototype._ensureAsr = function (opts) {
             '| 段锁 = show → 上屏');
           self._bargeStop();   // DF-110：确认是用户在说，立刻停播，别等他讲完
           self._holdDraft();   // DF-114：还在说，别让 1.2 秒到点把前半段发走
+          if (self._maybeCutoff(t)) return;   // DF-118：满 1000 字立即整段发出
           self._logUser(t, false);
           self._emitDraftLen(t.length);   // DF-115：框外累计字数（已攒＋这句）
           return;
@@ -832,6 +835,7 @@ FreeTalk.prototype._ensureAsr = function (opts) {
         console.log('[ft] 段锁定 | lock = show（本段后续 partial 直接上屏）| len =', t.length);
         self._bargeStop();   // DF-110：确认是用户新内容，立刻停播
         self._holdDraft();   // DF-114：新的一句开始了，挂起旧计时
+        if (self._maybeCutoff(t)) return;   // DF-118：满 1000 字立即整段发出
         self._logUser(t, false);
         self._emitDraftLen(t.length);   // DF-115：框外累计字数
       },
@@ -1637,6 +1641,13 @@ FreeTalk.prototype._sendUser = function (text) {
   var prev = this._draftBuf || '';
   this._draftBuf = prev && /[A-Za-z0-9]$/.test(prev) && /^[A-Za-z0-9]/.test(t)
     ? prev + ' ' + t : prev + t;
+  if (this._draftBuf.length >= CUT_CHARS) {
+    // DF-118：满 1000 字立即发，不再等 1.2 秒
+    this._logUser(t, true);
+    this._emitDraftLen(0);
+    this._flushDraft('满1000字');
+    return;
+  }
   // 识别框里只放正在说的这句；已攒多少只在框外显示字数
   this._logUser(t, true);
   this._emitDraftLen(0);
@@ -1658,6 +1669,22 @@ FreeTalk.prototype._holdDraft = function () {
 FreeTalk.prototype._emitDraftLen = function (extra) {
   var n = (this._draftBuf || '').length + (extra || 0);
   try { this.onDraftLen(n); } catch (e) { /* 忽略 */ }
+};
+
+/** DF-118：识别中累计满 1000 字 → 立刻整段发出，识别区清空，后面说的重新累积。
+ *  本段剩下的 partial 是累积文本，发出后用 _cutPrefix 把已发部分剥掉。 */
+FreeTalk.prototype._maybeCutoff = function (t) {
+  var total = (this._draftBuf || '').length + String(t || '').length;
+  if (total < CUT_CHARS) return false;
+  this._draftBuf = (this._draftBuf || '') + String(t || '');
+  this._cutPrefix = String(t || '').trim();
+  this._uiText = '';
+  this._uiFinal = false;
+  this._logUser(String(t || ''), true);
+  this._flushDraft('满1000字');
+  this._clearUserLine();
+  this._emitDraftLen(0);
+  return true;
 };
 
 /** 把攒好的一整段真正送进通道（此时才算「发出」） */

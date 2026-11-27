@@ -4444,34 +4444,15 @@ Page({
     }, 20000);
   },
 
-  /** DF-110/114：识别文字刷新。超过 200 字时，前面那 200 字作为「未完待续」暂存到聊天记录，
-   *  识别区只留剩下的部分；等整段定稿正式送出时，暂存块撤掉、换成完整一条。 */
-  _ftTextPatch: function (text, stage) {
+  /** DF-118：识别文字直接整段上屏，不再切 200 字块、也不再往聊天记录里暂存。
+   *  「满 1000 字整段发出」由 free-talk 侧判定，页面只管显示。 */
+  _ftTextPatch: function (text) {
     var s = String(text || '');
-    if (stage && s.length > 200) {
-      this._stageChunk(s.slice(0, 200));
-      s = s.slice(200);
-    }
     this._ftScrollTop = (this._ftScrollTop || 0) + 9999;
     return { ftUserText: s, ftTextLong: s.length > 90, ftScrollTop: this._ftScrollTop };
   },
 
-  /** 暂存一段「未完待续」：只上屏、不进服务端。
-   *  DF-116：同一时刻只保留最新一块——原来每刷新一次就新增一块，
-   *  文字一边长、块就一边多，记录里看着像自己刷出来一串。 */
-  _stageChunk: function (chunk) {
-    var c = String(chunk || '');
-    if (!c) return;
-    var arr = (this.data.pttReplies || []).filter(function (x) {
-      return !x.pending;
-    });
-    var seq = (this._pttSeq || 0) + 1;
-    this._pttSeq = seq;
-    arr.push({ id: 'r' + seq, key: 'chunk:' + seq, role: 'user', text: c, pending: true, who: '' });
-    this.setData({ pttReplies: arr, pttAnchor: 'ptt-r' + seq });
-  },
-
-  /** 正式送出前撤掉所有「未完待续」暂存块 */
+  /** 正式送出前撤掉所有「未完待续」暂存块（DF-118：已不再产生新的暂存块，只留清理） */
   _dropChunks: function () {
     var arr = (this.data.pttReplies || []).filter(function (x) {
       return String(x.key || '').indexOf('chunk:') !== 0;
