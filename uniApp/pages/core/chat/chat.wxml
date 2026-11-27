@@ -107,13 +107,14 @@
         <view class="ft-user-row" wx:if="{{freeTalk}}">
           <!-- DF-110：小绿点常亮（等待时缓慢闪），右边空着时提示「您随时可以说话」 -->
           <text class="ft-mic blink">●</text>
-          <!-- DF-111：文字、红叉、倒计时连成一段行内流——
-               红叉永远跟在最后一个字后面（不固定在右边），文字区能吃到整宽；
-               高度随行数自然长，不做定高滚动，最后一个字永远留在末尾。 -->
-          <text class="ft-user-text" wx:if="{{ftUserText}}">{{ftUserText}}<text
-                class="ft-user-clear-inline" wx:if="{{ftPhase === 'listening'}}"
-                catchtap="onRecUserClear"> ×</text><text class="ft-countdown-inline" wx:if="{{ftCountdown}}"> {{ftCountdown}}</text></text>
-          <text class="ft-user-idle" wx:else>您随时可以说话</text>
+          <!-- DF-112：文字、红叉、倒计时连成一段行内流；整个文字块最多六行高，
+               超出后顶部老字被自然挤出可视区（底部对齐＋裁切），最后一个字和红叉始终在右下角。 -->
+          <view class="ft-user-text-wrap">
+            <text class="ft-user-text" wx:if="{{ftUserText}}">{{ftUserText}}<text
+                  class="ft-user-clear-inline" wx:if="{{ftPhase === 'listening'}}"
+                  catchtap="onRecUserClear">✕</text><text class="ft-countdown-inline" wx:if="{{ftCountdown}}"> {{ftCountdown}}</text></text>
+            <text class="ft-user-idle" wx:else>您随时可以说话</text>
+          </view>
         </view>
         <block wx:elif="{{idleQuote}}">
           <text class="idle-quote-text">{{idleQuote.text}}</text>

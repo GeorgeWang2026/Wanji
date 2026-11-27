@@ -1607,6 +1607,9 @@ FreeTalk.prototype._resetSpeech = function () {
 FreeTalk.prototype._sendUser = function (text) {
   if (!this._active || !this._channel) return;
   this._logUser(text, true);
+  // DF-112：只有真正送出去的句子才进聊天记录（原来在 _logUser 里就上屏，
+  // 结果还没发、或被去重/取消的段也先显示成「已发送」）
+  try { this.onUserSay(String(text || '').trim()); } catch (e) { /* 页面异常不影响发送 */ }
   console.log('[ft] 送出用户文本 | len =', String(text || '').length);
   // 本轮耗时桶：录音侧时间戳来自 asr 的 final meta，回复侧在 delta/首播/end 上补点
   var meta = this._asrMeta || {};
@@ -1941,8 +1944,6 @@ FreeTalk.prototype._logUser = function (text, isFinal) {
   if (isFinal) {
     console.log('[ft-diag] 上屏 | len =', t.length, '| final = yes');
     this._flushLog();
-    // DF-109：定稿即按段上屏（不再只等服务端回声；同一句的回声由页面按文本去重）
-    try { this.onUserSay(t); } catch (e) { /* 页面异常不影响收音 */ }
   } else this._scheduleLog();
 };
 
