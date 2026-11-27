@@ -213,6 +213,15 @@
   line-height: 1.4;
   color: rgba(255, 255, 255, .5);
 }
+/* DF-115：累计字数贴在识别框外侧左下角 */
+.ft-charcount {
+  position: absolute;
+  left: 12rpx;
+  bottom: 2rpx;
+  font-size: 22rpx;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, .42);
+}
 /* DF-112：红叉＝正圆，直径与文字行高一致（1.5em），点击区就是整个圆 */
 .ft-user-clear-inline {
   display: inline-block;

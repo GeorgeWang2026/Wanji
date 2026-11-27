@@ -185,6 +185,8 @@ function FreeTalk(opts) {
   // DF-109：每一段「用户定稿说的话」单独回调一次（服务端回声只认一轮一句话，
   // 连续说几段时记录里只剩第一段；这里按段上屏，保证说的每段都留痕）
   this.onUserSay = opts.onUserSay || noop;
+  // DF-115：累计已攒字数（识别框外左下角显示，框里只放正在说的这句）
+  this.onDraftLen = opts.onDraftLen || noop;
   this.onSpeaking = opts.onSpeaking || noop;
   this.onNotice = opts.onNotice || noop;
   this.onError = opts.onError || noop;
@@ -809,6 +811,7 @@ FreeTalk.prototype._ensureAsr = function (opts) {
           self._bargeStop();   // DF-110：确认是用户在说，立刻停播，别等他讲完
           self._holdDraft();   // DF-114：还在说，别让 1.2 秒到点把前半段发走
           self._logUser(t, false);
+          self._emitDraftLen(t.length);   // DF-115：框外累计字数（已攒＋这句）
           return;
         }
         if (chk.echo) {
@@ -830,6 +833,7 @@ FreeTalk.prototype._ensureAsr = function (opts) {
         self._bargeStop();   // DF-110：确认是用户新内容，立刻停播
         self._holdDraft();   // DF-114：新的一句开始了，挂起旧计时
         self._logUser(t, false);
+        self._emitDraftLen(t.length);   // DF-115：框外累计字数
       },
       onCountdown: function (remain, total) {
         if (!self._active) return;
@@ -1634,7 +1638,9 @@ FreeTalk.prototype._sendUser = function (text) {
   var prev = this._draftBuf || '';
   this._draftBuf = prev && /[A-Za-z0-9]$/.test(prev) && /^[A-Za-z0-9]/.test(t)
     ? prev + ' ' + t : prev + t;
-  this._logUser(this._draftBuf, true);
+  // 识别框里只放正在说的这句；已攒多少只在框外显示字数
+  this._logUser(t, true);
+  this._emitDraftLen(0);
   if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
   var self = this;
   this._draftTimer = setTimeout(function () {
@@ -1649,10 +1655,17 @@ FreeTalk.prototype._holdDraft = function () {
   if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
 };
 
+/** DF-115：把「已攒 + 正在说」的总字数报给页面（只显示在框外，不进识别区） */
+FreeTalk.prototype._emitDraftLen = function (extra) {
+  var n = (this._draftBuf || '').length + (extra || 0);
+  try { this.onDraftLen(n); } catch (e) { /* 忽略 */ }
+};
+
 /** 把攒好的一整段真正送进通道（此时才算「发出」） */
 FreeTalk.prototype._flushDraft = function (why) {
   var t = String(this._draftBuf || '').trim();
   this._draftBuf = '';
+  this._emitDraftLen(0);
   if (!t || !this._active || !this._channel) return;
   if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
   console.log('[ft] 送出用户文本 | len =', t.length, '| 收口 =', why || '-');
@@ -1982,7 +1995,7 @@ FreeTalk.prototype._logUser = function (text, isFinal) {
   if (!item || item.ai || (item.userFinal && !replay)) item = this._newExchange();
   // 用户真的开口：撤掉「可以开始说话了」，由真实识别文字接管小字位
   this._clearTurnHint('用户开口');
-  item.user = (!isFinal && this._draftBuf) ? (this._draftBuf + t) : t;
+  item.user = t;
   item.userFinal = !!isFinal;
   this._uiText = t;
   this._uiFinal = !!isFinal;
@@ -2197,6 +2210,10 @@ FreeTalk.prototype.cancelUser = function () {
   this._setCountdown(-1);    // 撤掉倒计时：不再到点自动发出
   // DF-112：真清空——记住这段已清掉的文字，后面 ASR 再吐同一段前缀时剥掉
   this._cutPrefix = String(this._uiText || '').trim();
+  // DF-115：已攒的那段一并作废，不让它到点偷偷发出去
+  this._draftBuf = '';
+  this._holdDraft();
+  this._emitDraftLen(0);
   this._clearUserLine();     // 清空当前用户行并刷新 UI（复用既有唯一清空入口）
   try { this.onCountdown(''); } catch (e) { /* 忽略 */ }
   // 清空后重新提示「可以开始说话了」，避免用户行空无一物

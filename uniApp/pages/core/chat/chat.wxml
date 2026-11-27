@@ -118,6 +118,8 @@
           </view>
           <!-- DF-114：倒计时在识别框外面右下角，不占文字宽度 -->
           <text class="ft-countdown-corner" wx:if="{{ftCountdown}}">{{ftCountdown}}</text>
+          <!-- DF-115：累计字数在框外左下角；识别区里只放正在说的这句 -->
+          <text class="ft-charcount" wx:if="{{ftCharCount > 0}}">已累计 {{ftCharCount}} 字</text>
         </block>
         <block wx:elif="{{idleQuote}}">
           <text class="idle-quote-text">{{idleQuote.text}}</text>

@@ -325,6 +325,7 @@ Page({
     ftUserText: '',        // 用户最近一句话（网站 #pcEmptyHint / _ulSet 口径）
     ftTextLong: false,     // DF-110：识别文字超过约 6 行 → 固定高度、框内滚
     ftScrollTop: 0,        // DF-110：每次刷新往上加，让滚动条跟到最后一行
+    ftCharCount: 0,        // DF-115：已攒＋正在说的总字数（显示在框外左下角）
     ftCountdown: '',       // 用户文字区尾部的发送倒计时（小字，空 = 不显示）
     ftStatus: '',          // 通道状态文案（正在连接/思考/回答…）
     ftPhase: '',           // connecting | listening | thinking | speaking（光圈/脉冲判定用）
@@ -725,6 +726,12 @@ Page({
           else self._stopFtThinkingHint();
         }
       },
+      // DF-115：累计字数只在识别框外显示，识别区里只放正在说的这句
+      onDraftLen: function (n) {
+        var v = Math.max(0, n | 0);
+        if (self.data.ftCharCount === v) return;
+        self.setData({ ftCharCount: v });
+      },
       // DF-109：每一段定稿的话都落一行，连续说几段就留几段
       //（服务端回声一轮只回一句，靠它记会只剩第一段）
       onUserSay: function (text) {
@@ -845,7 +852,7 @@ Page({
     if (this._ft) { this._ft.stop(); this._ft = null; }
     this._stopMouth();
     this._stopFtThinkingHint();
-    this.setData({ freeTalk: false, ftUserText: '', ftCountdown: '', ttsText: '', ftStatus: '', ftPhase: '', ftTurnHint: false });
+    this.setData({ freeTalk: false, ftUserText: '', ftCountdown: '', ftCharCount: 0, ttsText: '', ftStatus: '', ftPhase: '', ftTurnHint: false });
     this._maybeStartIdleHint();
   },
 
@@ -1450,7 +1457,7 @@ Page({
     if (this._ft) {
       try { this._ft.cancelUser(); } catch (e) { /* 忽略 */ }
     }
-    this.setData({ ftUserText: '', ftCountdown: '' });
+    this.setData({ ftUserText: '', ftCountdown: '', ftCharCount: 0 });
   },
 
   /** AI 回复播报区——点播报文字：正式解读打断 → 自由对话打断 → 最小态展开 */
