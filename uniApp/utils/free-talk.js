@@ -807,6 +807,7 @@ FreeTalk.prototype._ensureAsr = function (opts) {
           if (show) console.log('[ft-diag] partial#' + n, '| len =', t.length, '(+' + grew + ')',
             '| 段锁 = show → 上屏');
           self._bargeStop();   // DF-110：确认是用户在说，立刻停播，别等他讲完
+          self._holdDraft();   // DF-114：还在说，别让 1.2 秒到点把前半段发走
           self._logUser(t, false);
           return;
         }
@@ -827,6 +828,7 @@ FreeTalk.prototype._ensureAsr = function (opts) {
         self._segLen = t.length;
         console.log('[ft] 段锁定 | lock = show（本段后续 partial 直接上屏）| len =', t.length);
         self._bargeStop();   // DF-110：确认是用户新内容，立刻停播
+        self._holdDraft();   // DF-114：新的一句开始了，挂起旧计时
         self._logUser(t, false);
       },
       onCountdown: function (remain, total) {
@@ -1641,6 +1643,12 @@ FreeTalk.prototype._sendUser = function (text) {
   }, 1200);
 };
 
+/** DF-114：说话中挂起「沉默收口」计时——人在继续说，就不该到点发；
+ *  等这句定稿（_sendUser）再重新计 1.2 秒。 */
+FreeTalk.prototype._holdDraft = function () {
+  if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
+};
+
 /** 把攒好的一整段真正送进通道（此时才算「发出」） */
 FreeTalk.prototype._flushDraft = function (why) {
   var t = String(this._draftBuf || '').trim();
@@ -1926,8 +1934,6 @@ FreeTalk.prototype._newExchange = function () {
  * 已经清过的轮次再次调用是空操作，不会重复 flush、不会打第二条日志。
  */
 FreeTalk.prototype._clearUserLine = function () {
-  // DF-114：换轮前把攒着的那段先发掉，别让它跨轮拼到下一句里
-  if (this._draftBuf) this._flushDraft('换轮收口');
   var item = this._curId ? this._findLog(this._curId) : null;
   this._uiText = '';
   this._uiFinal = false;
@@ -1976,7 +1982,7 @@ FreeTalk.prototype._logUser = function (text, isFinal) {
   if (!item || item.ai || (item.userFinal && !replay)) item = this._newExchange();
   // 用户真的开口：撤掉「可以开始说话了」，由真实识别文字接管小字位
   this._clearTurnHint('用户开口');
-  item.user = t;
+  item.user = (!isFinal && this._draftBuf) ? (this._draftBuf + t) : t;
   item.userFinal = !!isFinal;
   this._uiText = t;
   this._uiFinal = !!isFinal;
