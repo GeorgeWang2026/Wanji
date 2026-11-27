@@ -757,8 +757,10 @@ Page({
           self._pttPushReply(top.ai, top.id, 'ai', top.served_by || top.from || '');
         }
         // DF-163：自由对话也留痕——本轮自己说的那句先落一行，回答再落一行，翻得回去
-        // DF-108：对讲态同样要靠这条把「我说的话」落到上方记录里（底部已不再铺「已发送」块）
-        if ((self.data.freeTalk || self.data.pttMode) && top && top.user && top.id && top.id !== self._ftLogTurn) {
+        // DF-116：只认定稿（userFinal）的轮次。识别中途每变长一次都当成一轮，
+        // 记录里就会一串重复的「我」——这正是条数失控的来源。
+        if ((self.data.freeTalk || self.data.pttMode) && top && top.user && top.userFinal
+            && top.id && top.id !== self._ftLogTurn) {
           self._ftLogTurn = top.id;
           self._pttPushReply(top.user, 'u:' + top.id, 'user');
         }
@@ -4454,14 +4456,15 @@ Page({
     return { ftUserText: s, ftTextLong: s.length > 90, ftScrollTop: this._ftScrollTop };
   },
 
-  /** 暂存一段「未完待续」：只上屏、不进服务端；同样的内容不重复加 */
+  /** 暂存一段「未完待续」：只上屏、不进服务端。
+   *  DF-116：同一时刻只保留最新一块——原来每刷新一次就新增一块，
+   *  文字一边长、块就一边多，记录里看着像自己刷出来一串。 */
   _stageChunk: function (chunk) {
     var c = String(chunk || '');
     if (!c) return;
-    var arr = (this.data.pttReplies || []).slice();
-    for (var i = 0; i < arr.length; i++) {
-      if (arr[i].pending && arr[i].text === c) return;
-    }
+    var arr = (this.data.pttReplies || []).filter(function (x) {
+      return !x.pending;
+    });
     var seq = (this._pttSeq || 0) + 1;
     this._pttSeq = seq;
     arr.push({ id: 'r' + seq, key: 'chunk:' + seq, role: 'user', text: c, pending: true, who: '' });
@@ -4480,7 +4483,7 @@ Page({
    *  以 top.ai 是「本轮累计全文」，每变长一次都会来一遍；按轮次键合并，
    *  才不会出现「一句话拆成五六条、越往下越像重复」。 */
   _pttPushReply: function (text, key, role, servedBy) {
-    var t = String(text || '').trim();
+    var t = String(text || '').replace(/（来自万机小程序）\s*$/, '').trim();
     if (!t) return;
     var who = role === 'user' ? '' : this._whoOf(servedBy);
     // 第一条回复到了：把「已发出，正在处理…」撤掉，别让状态和在跑的事对不上
@@ -4505,10 +4508,10 @@ Page({
       this.setData({ pttReplies: arr });
       return;
     }
-    // DF-109：自己说的话已经按段上过屏，服务端把同一句再回一遍时不再追加
-    //（否则「说三句」会变成三句加三个重复回声；只比最近 6 条，避免误伤真的重复内容）
+    // DF-109/116：自己说的话已经上过屏，服务端把同一句再回一遍时不再追加
+    //（原来只回看 6 条，回声晚到就漏判；放宽到最近 20 条，仍只比文本）
     if (r === 'user') {
-      var from = Math.max(0, arr.length - 6);
+      var from = Math.max(0, arr.length - 20);
       for (var j = arr.length - 1; j >= from; j--) {
         if (arr[j].role === 'user' && arr[j].text === t) return;
       }
