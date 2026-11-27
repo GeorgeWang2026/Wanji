@@ -1149,6 +1149,12 @@ function recognize(filePath, lang) {
           resolve({ text: String(body.text).trim(), source: body.source || '' });
           return;
         }
+        if (res.statusCode === 200) {
+          // FB-48：HTTP 200 但没有文本＝这段音频里没有人声（长按不说话、环境太静）。
+          // 这不是错误，别把状态码当错误消息弹出去；交给页面按「空结果」收场。
+          reject(new Error('没听到声音'));
+          return;
+        }
         var detail = (body && (body.detail || body.msg)) || ('识别失败 HTTP ' + res.statusCode);
         reject(new Error(formatAsrError(res.statusCode, detail)));
       },

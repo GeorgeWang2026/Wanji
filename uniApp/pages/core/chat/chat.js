@@ -4223,9 +4223,17 @@ Page({
           var em = (e && e.message) || '';
           // FB-47：后端对过短音频 / 静音返回的「too short」属于空结果，不是错误，静默结束；
           // 只有真正的服务端异常（网络失败 / 接口 5xx / 未配置 ASR）才提示
-          if (!this._isAsrShortErr(em)) {
-            wx.showModal({ title: '语音识别失败', content: em || '请稍后重试', showCancel: false });
+          if (this._isAsrShortErr(em)) {
+            // FB-48：长按不说话＝没听到声音，不是失败。对讲给一句人话，别弹失败框；
+            // 自由对话/文字链路给一句短提示，也不弹框。
+            if (release) {
+              this.setData({ pttDraft: '', pttCountdown: 0, pttHint: '没听到声音，按一下麦克风再说一次' });
+            } else {
+              wx.showToast({ title: '没听到声音，请再说一次', icon: 'none' });
+            }
+            return;
           }
+          wx.showModal({ title: '语音识别失败', content: em || '请稍后重试', showCancel: false });
           return;
         }
       }
@@ -4234,6 +4242,8 @@ Page({
       if (!trimmed) {
         // FB-47：一句都没识别出来 = 空结果，不是错误。
         // 静默复位录音态：不弹框、不发送、不写记录、不产生失败日志。
+        // FB-48：对讲里空结果要给一句人话，否则界面像卡住了。
+        if (release) this.setData({ pttDraft: '', pttCountdown: 0, pttHint: '没听到声音，按一下麦克风再说一次' });
         return;
       }
 
@@ -4264,7 +4274,8 @@ Page({
 
   /** FB-47：识别「太短 / 没录到声音」类结果，归为空结果静默处理，绝不弹「语音识别失败」 */
   _isAsrShortErr: function (msg) {
-    return /too short|太短|没听清|没有录到声音|没录到声音|录音时间过短|uploadFile:fail|file path invalid|path invalid|文件不存在|no such file|无效的文件/i
+    // FB-48：把「HTTP 200 无文本（静音）」也算空结果——长按不说话不该报失败码
+    return /too short|太短|没听清|没听到声音|没有录到声音|没录到声音|静音|录音时间过短|HTTP 200|uploadFile:fail|file path invalid|path invalid|文件不存在|no such file|无效的文件/i
       .test(String(msg || ''));
   },
 
