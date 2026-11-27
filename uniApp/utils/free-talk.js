@@ -955,10 +955,7 @@ FreeTalk.prototype._onAsrFinal = function (text, meta) {
       : '[ft-echo] 窗口外 → 放行（不判回录）| 来源 = final | len = ' + t.length);
   }
   if (lock === 'show') console.log('[ft] 段锁 = show，final 直接发送 | len =', t.length);
-  // DF-103：发送前统一按 200 字截断（超出部分不再接收），保证实际送出长度与分档口径一致
-  var capped = asr.truncateEff(t, 200);
-  if (capped.length !== t.length) console.log('[ft] final 超 200 字 → 截断 | 原 =', t.length, '| 截断后 =', capped.length);
-  t = capped;
+  // DF-113：去掉 200 字截断——长段整句送出，不再只发前 200 字
   if (t === this._lastFinal && now - this._lastFinalAt < 1200) {
     // 重复定稿：已显示过就不再重复发送/重复建轮
     var cur = this._curId ? this._findLog(this._curId) : null;
@@ -1931,8 +1928,8 @@ FreeTalk.prototype._clearUserLine = function () {
 
 /** 用户行：识别中不断更新同一条，定稿后保留；用户再次开口则另起一轮 */
 FreeTalk.prototype._logUser = function (text, isFinal) {
-  // DF-103：文字输入上限 200 字（超出截断，不再接收），与倒计时分档同口径（中文 1 / 半角 0.5）
-  var t = asr.truncateEff(String(text || '').trim(), 200);
+  // DF-113：去掉 200 字上限——识别到多少显示多少（发送侧仍由通道自身的长度兜底）
+  var t = String(text || '').trim();
   if (!t) return;
   // 同一识别段 + 同一文本 + 同一状态 = 同一个终态值，重复写只会让 UI 重渲染一次。
   // 作用域严格限制在「本段最近一次写入」，换段（_uiSegNo 变化）、换字、interim→final 都照常写，
