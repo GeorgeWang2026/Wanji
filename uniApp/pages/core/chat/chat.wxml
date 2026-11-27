@@ -106,14 +106,12 @@
             wx:if="{{freeTalk || (!pinned && !sentVisible)}}">
         <block wx:if="{{freeTalk}}">
           <view class="ft-user-row">
-            <!-- DF-110：小绿点常亮（等待时缓慢闪），右边空着时提示「您随时可以说话」 -->
-            <text class="ft-mic blink">●</text>
-            <!-- DF-112：整个文字块最多六行高，超出后顶部老字被挤出可视区，最后一个字和红叉停在右下角 -->
+            <!-- DF-119：绿点改成行内前缀（跟着第一行走，不再单独占一列），文字区能吃满整宽 -->
             <view class="ft-user-text-wrap">
-              <text class="ft-user-text" wx:if="{{ftUserText}}">{{ftUserText}}<text
+              <text class="ft-user-text" wx:if="{{ftUserText}}"><text class="ft-mic-inline blink">●</text>{{ftUserText}}<text
                     class="ft-user-clear-inline" wx:if="{{ftPhase === 'listening'}}"
                     catchtap="onRecUserClear">✕</text></text>
-              <text class="ft-user-idle" wx:else>您随时可以说话</text>
+              <text class="ft-user-idle" wx:else><text class="ft-mic-inline blink">●</text>您随时可以说话</text>
             </view>
           </view>
           <!-- DF-114：倒计时在识别框外面右下角，不占文字宽度 -->

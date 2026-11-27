@@ -161,8 +161,8 @@
  * AI 回复显示在下方既有 .tts-lines / .tts-body 里（2~15 行封顶）。
  */
 .pc-empty-hint.ft-user-line {
-  /* DF-117：底部多留 6rpx（3px），让左下字数、右下倒计时与上方文字拉开一点 */
-  padding: 24rpx 12rpx 30rpx;
+  /* DF-119：底部留 34rpx（约 5px 再加原有 12px），框外那行与上方文字拉开 */
+  padding: 24rpx 12rpx 34rpx;
   font-size: 26rpx;                 /* 13px */
   line-height: 1.5;
   color: #e8dff5;
@@ -184,6 +184,16 @@
 .ft-user-row .ft-mic {
   flex: 0 0 auto;
   margin-top: 10rpx;
+}
+/* DF-119：行内绿点——只占首行开头那几个像素，不再单独占一列 */
+.ft-mic-inline.blink {
+  animation: ft-mic-blink 1.1s ease-in-out infinite;
+}
+.ft-mic-inline {
+  display: inline;
+  margin-right: 10rpx;
+  font-size: 22rpx;
+  color: #2fe08a;
 }
 /* DF-111/112：文字是一段行内流，红叉与倒计时跟在最后一个字后面；
    整块最多六行高，底部对齐、顶部溢出被裁——老字自然被挤出可视区，
