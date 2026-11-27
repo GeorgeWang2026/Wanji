@@ -183,25 +183,26 @@
   flex: 0 0 auto;
   margin-top: 10rpx;
 }
+/* DF-111：文字是一段行内流，红叉与倒计时跟在最后一个字后面；
+   不设高度、不裁行，行数多了盒子自然长高，最后一个字永远可见。 */
 .ft-user-text {
   flex: 1 1 auto;
   min-width: 0;
-  max-height: 9em;      /* 6 行 × 1.5 行高，超出框内滚 */
   line-height: 1.5;
   word-break: break-all;
+  white-space: normal;
 }
-.ft-user-text.is-long {
-  height: 9em;
+.ft-user-clear-inline {
+  color: #ff5d5d;
+  font-size: 30rpx;
+}
+.ft-countdown-inline {
+  color: rgba(255, 255, 255, .42);
+  font-size: 22rpx;
 }
 .ft-user-idle {
   flex: 1 1 auto;
   color: rgba(232, 223, 245, .72);
-}
-.ft-user-row .ft-countdown {
-  flex: 0 0 auto;
-}
-.ft-user-row .ft-user-clear {
-  flex: 0 0 auto;
 }
 
 /* 发送倒计时：跟在用户文字尾部的小字提示。
