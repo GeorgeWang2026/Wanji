@@ -2699,12 +2699,20 @@
   border-color: transparent;
   box-shadow: none;
 }
-/* DF-163：自由对话的问答区——在流里占位、不压头像，翻得回去；太高就在框内滚 */
+/* DF-109：自由对话的问答区改成浮层——脱离文档流，浮在头像区下沿，
+   不再挤压头像；底部让出输入面板与麦克风那一排，太长就在框内滚。 */
 .ft-replies {
-  flex: 0 0 auto;
-  margin: 8rpx 32rpx 0;
-  max-height: 40vh;
-  padding: 4rpx 8rpx;
+  position: absolute;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: calc(280rpx + env(safe-area-inset-bottom));
+  max-height: 42vh;
+  padding: 12rpx;
+  z-index: 30;
+  border-radius: 24rpx;
+  background: rgba(30, 16, 51, .92);
+  border: 1rpx solid rgba(147, 112, 219, .35);
+  box-shadow: 0 12rpx 40rpx rgba(0, 0, 0, .45);
 }
 .ft-replies-scroll { max-height: 40vh; }
 

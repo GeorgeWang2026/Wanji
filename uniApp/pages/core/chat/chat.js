@@ -723,6 +723,11 @@ Page({
           else self._stopFtThinkingHint();
         }
       },
+      // DF-109：每一段定稿的话都落一行，连续说几段就留几段
+      //（服务端回声一轮只回一句，靠它记会只剩第一段）
+      onUserSay: function (text) {
+        self._pttPushReply(text, 'seg:' + (++self._pttSegSeq), 'user');
+      },
       onLog: function (items) {
         var list = items || [];
         // 网站口径：#pcEmptyHint 只显示用户最近一句话；AI 文字进 .tts-lines/#ttsBody
@@ -4448,6 +4453,14 @@ Page({
                    who: who || arr[hit].who || '' };
       this.setData({ pttReplies: arr });
       return;
+    }
+    // DF-109：自己说的话已经按段上过屏，服务端把同一句再回一遍时不再追加
+    //（否则「说三句」会变成三句加三个重复回声；只比最近 6 条，避免误伤真的重复内容）
+    if (r === 'user') {
+      var from = Math.max(0, arr.length - 6);
+      for (var j = arr.length - 1; j >= from; j--) {
+        if (arr[j].role === 'user' && arr[j].text === t) return;
+      }
     }
     var seq = (this._pttSeq || 0) + 1;
     this._pttSeq = seq;

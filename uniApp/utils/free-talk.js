@@ -182,6 +182,9 @@ function FreeTalk(opts) {
   this.onState = opts.onState || noop;
   // 对话记录：最新一轮在最上面，元素 { id, user, userFinal, ai, aiFinal }
   this.onLog = opts.onLog || noop;
+  // DF-109：每一段「用户定稿说的话」单独回调一次（服务端回声只认一轮一句话，
+  // 连续说几段时记录里只剩第一段；这里按段上屏，保证说的每段都留痕）
+  this.onUserSay = opts.onUserSay || noop;
   this.onSpeaking = opts.onSpeaking || noop;
   this.onNotice = opts.onNotice || noop;
   this.onError = opts.onError || noop;
@@ -1931,6 +1934,8 @@ FreeTalk.prototype._logUser = function (text, isFinal) {
   if (isFinal) {
     console.log('[ft-diag] 上屏 | len =', t.length, '| final = yes');
     this._flushLog();
+    // DF-109：定稿即按段上屏（不再只等服务端回声；同一句的回声由页面按文本去重）
+    try { this.onUserSay(t); } catch (e) { /* 页面异常不影响收音 */ }
   } else this._scheduleLog();
 };
 

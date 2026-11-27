@@ -200,7 +200,7 @@
   </view>
 
   <!-- DF-163：自由对话也留痕——问一句、答一句排在这里，能往回翻，不再只有一条会覆盖的字幕 -->
-  <view class="ft-replies" wx:if="{{freeTalk && !pttMode && pttReplies.length}}">
+  <view class="ft-replies" wx:if="{{freeTalk && !pttMode && pttReplies.length && !inputOpen}}">
     <scroll-view class="ft-replies-scroll" scroll-y scroll-into-view="{{pttAnchor}}" scroll-with-animation="{{true}}">
       <view class="ptt-reply {{item.speaking ? 'live' : ''}} {{item.role === 'user' ? 'mine' : ''}}" id="ptt-{{item.id}}"
             wx:for="{{pttReplies}}" wx:key="id" bindtap="onPttReplyTap" data-idx="{{index}}">
