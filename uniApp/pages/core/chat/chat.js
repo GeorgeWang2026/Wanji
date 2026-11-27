@@ -739,7 +739,8 @@ Page({
           self._pttPushReply(top.ai, top.id, 'ai', top.served_by || top.from || '');
         }
         // DF-163：自由对话也留痕——本轮自己说的那句先落一行，回答再落一行，翻得回去
-        if (self.data.freeTalk && top && top.user && top.id && top.id !== self._ftLogTurn) {
+        // DF-108：对讲态同样要靠这条把「我说的话」落到上方记录里（底部已不再铺「已发送」块）
+        if ((self.data.freeTalk || self.data.pttMode) && top && top.user && top.id && top.id !== self._ftLogTurn) {
           self._ftLogTurn = top.id;
           self._pttPushReply(top.user, 'u:' + top.id, 'user');
         }
@@ -4398,12 +4399,12 @@ Page({
       this.setData({ pttDraft: text, pttCountdown: 0, pttHint: '太短了，没发' });
       return;
     }
-    // 发出后：下方留原文＋「已发送」，一直到下一次按下麦克风才清空
-    // 同时立刻给一句「已发出，正在处理…」——不等服务端、不等模型，
-    // 让人一眼知道消息出去了、在等回话，而不是以为界面死了。
+    // DF-108：底部不再铺「已发送」那一块——发出去的话由服务端回声（top.user）
+    // 直接落到上方聊天记录里，底部高度不随发送变化，也就不会把顶部问题确认区顶走。
+    // 状态只用头部那一行提示（行高固定，不撑布局）。
     this.setData({
       pttDraft: '', pttCountdown: 0, pttHint: '已发出，正在处理…',
-      pttSentText: text, pttSentMark: true, input: text
+      pttSentText: '', pttSentMark: false, input: text
     });
     this._voiceSend = true;
     this.onSendTap();
