@@ -272,6 +272,20 @@
   border: 1rpx solid rgba(147, 112, 219, .6);
 }
 
+/* DF-105：问题确认区（问题草稿＋技能信息卡片）常驻置顶，自由对话与对讲共用同一处 */
+.confirm-dock {
+  margin: 0 0 12rpx;
+}
+.confirm-dock .deep-draft-bar {
+  margin-bottom: 12rpx;
+}
+.confirm-dock .sub-cards {
+  margin-bottom: 0;
+}
+.confirm-dock .sub-cards:first-child {
+  margin-top: 0;
+}
+
 /* 参考页 #pinnedContext 展开后是 display:block（inline style），子块靠自身 margin 排布 */
 .pinned-context {
   display: block;

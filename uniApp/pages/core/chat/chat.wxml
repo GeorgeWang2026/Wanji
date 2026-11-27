@@ -23,6 +23,33 @@
       </view>
     </view>
 
+    <!-- DF-105：问题确认区（问题草稿＋技能信息卡片）常驻置顶。
+         自由对话与对讲共用这一处、同一个位置，不再各画一份（对讲以前挂在底部文字区上）。 -->
+    <view class="confirm-dock" wx:if="{{showDeepDraft || subCards.length > 0}}">
+      <view class="deep-draft-bar" wx:if="{{showDeepDraft}}">
+        <text class="ddb-label">当前问题</text>
+        <view class="ddb-text">{{deepDraft}}</view>
+        <view class="ddb-actions">
+          <view class="ddb-btn ddb-abandon" hover-class="press-zone" catchtap="onDeepDraftAbandon">放弃</view>
+          <view class="ddb-btn ddb-submit" hover-class="press-zone" catchtap="onDeepDraftSubmit">确认咨询</view>
+        </view>
+      </view>
+
+      <view class="sub-cards" wx:if="{{subCards.length > 0}}">
+        <view class="sub-card {{item.cls}}" wx:for="{{subCards}}" wx:key="type"
+              hover-class="sub-card-press" catchtap="onCardOpenDetail"
+              data-type="{{item.type}}" data-analysis-id="{{item.analysisId}}">
+          <text class="sc-icon">{{item.icon}}</text>
+          <view class="sc-body">
+            <text class="sc-label" wx:if="{{item.pending}}">{{item.label}} · 待补充{{item.missingText ? '：' + item.missingText : '参数'}}</text>
+            <text class="sc-label" wx:else>{{item.label}} · 深度解读已生成</text>
+            <view class="sc-btn" wx:if="{{!item.pending}}" catchtap="onSubCardTap" data-type="{{item.type}}" data-analysis-id="{{item.analysisId}}">📖 查看深度解读</view>
+            <view class="sc-btn" wx:else>去补全参数 ›</view>
+          </view>
+        </view>
+      </view>
+    </view>
+
     <view class="panel-body {{topOpen ? 'open' : ''}}">
       <!-- 置顶上下文（对应参考页 #pinnedContext）：_renderChatRoot 平铺后的结构
            header(您的问题 + 时间 + 查看咨询报告) → 技能标签 → 问题正文 → 追问列表
@@ -56,16 +83,6 @@
         </view>
       </view>
 
-      <!-- DF-104：置顶「当前问题」草稿确认区（DEEP_DRAFT 通知写入）；放弃即清空草稿 -->
-      <view class="deep-draft-bar" wx:if="{{showDeepDraft && !pttMode}}">
-        <text class="ddb-label">当前问题</text>
-        <view class="ddb-text">{{deepDraft}}</view>
-        <view class="ddb-actions">
-          <view class="ddb-btn ddb-abandon" hover-class="press-zone" catchtap="onDeepDraftAbandon">放弃</view>
-          <view class="ddb-btn ddb-submit" hover-class="press-zone" catchtap="onDeepDraftSubmit">确认咨询</view>
-        </view>
-      </view>
-
       <!-- 已提交问题（扣积分确认后）置顶展示（对应参考页 #sentPreview） -->
       <view class="sent-preview" id="sentPreview" wx:if="{{sentVisible}}">
         <view class="sent-badge">✓ 已发送</view>
@@ -74,20 +91,7 @@
         <view class="sent-content" id="sentContent">{{sentContent}}</view>
       </view>
 
-      <!-- 语音/文字提问后，后端自动排盘回传的技能信息卡片（对应参考页 renderSubCards） -->
-      <view class="sub-cards" wx:if="{{subCards.length > 0}}">
-        <view class="sub-card {{item.cls}}" wx:for="{{subCards}}" wx:key="type"
-              hover-class="sub-card-press" catchtap="onCardOpenDetail"
-              data-type="{{item.type}}" data-analysis-id="{{item.analysisId}}">
-          <text class="sc-icon">{{item.icon}}</text>
-          <view class="sc-body">
-            <text class="sc-label" wx:if="{{item.pending}}">{{item.label}} · 待补充{{item.missingText ? '：' + item.missingText : '参数'}}</text>
-            <text class="sc-label" wx:else>{{item.label}} · 深度解读已生成</text>
-            <view class="sc-btn" wx:if="{{!item.pending}}" catchtap="onSubCardTap" data-type="{{item.type}}" data-analysis-id="{{item.analysisId}}">📖 查看深度解读</view>
-            <view class="sc-btn" wx:else>去补全参数 ›</view>
-          </view>
-        </view>
-      </view>
+      <!-- DF-105：技能信息卡片与草稿已统一提到面板顶部 confirm-dock，这里不再重复渲染 -->
 
       <!-- DF-72：免费引导流 → 手动确认进入深度解读（口述/语音不算授权，必须点此按钮） -->
       <view class="free-cta" wx:if="{{freeMode && !pinned && !sending && !typing}}">
@@ -226,15 +230,7 @@
       </scroll-view>
     </view>
 
-    <!-- D-02｜DF-104：对讲态面板收着，草稿确认条直接挂在文字区顶上，不然扣积分那条路看不见入口 -->
-    <view class="ptt-draft" wx:if="{{showDeepDraft}}">
-      <text class="ptt-draft-label">当前问题</text>
-      <scroll-view class="ptt-draft-text" scroll-y><text>{{deepDraft}}</text></scroll-view>
-      <view class="ptt-draft-actions">
-        <view class="ptt-btn ghost" hover-class="press-zone" catchtap="onDeepDraftAbandon">放弃</view>
-        <view class="ptt-btn solid" hover-class="press-zone" catchtap="onDeepDraftSubmit">确认咨询 · 扣 {{deepReadingCost}} 积分</view>
-      </view>
-    </view>
+    <!-- DF-105：草稿确认条已上提到面板顶部 confirm-dock，与自由对话共用同一位置，这里不再重复 -->
 
     <!-- 对讲态也要看得见排盘卡：一条可横滑的窄行，点开就是那张卡，不展开面板 -->
     <scroll-view class="ptt-chips {{chips.length ? '' : 'is-empty'}}" scroll-x wx:if="{{chips.length}}">
