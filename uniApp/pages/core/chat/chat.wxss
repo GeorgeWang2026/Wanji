@@ -166,6 +166,7 @@
   line-height: 1.5;
   color: #e8dff5;
   text-align: left;
+  position: relative;               /* DF-114：倒计时绝对定位在框外右下角 */
   /* DF-110：文字区交给里面那行（绿点＋文字）自己排版，
      外层不再做 3 行截断——原来 -webkit-line-clamp 会把后面几行吃掉。 */
   white-space: normal;
@@ -201,20 +202,16 @@
   word-break: break-all;
   white-space: normal;
 }
-/* DF-112：倒计时固定在识别区右下角，不再跟文字流走；文字右侧让出一块，免得被压住 */
-.ft-user-text.has-cd {
-  padding-right: 150rpx;
-}
+/* DF-114：倒计时贴着识别框外侧右下角，不占文字宽度 */
 .ft-countdown-corner {
   position: absolute;
-  right: 0;
-  bottom: 0;
+  right: 12rpx;
+  bottom: 2rpx;
   padding: 0 10rpx;
   border-radius: 8rpx;
   font-size: 22rpx;
   line-height: 1.4;
-  color: rgba(255, 255, 255, .55);
-  background: rgba(30, 16, 51, .78);
+  color: rgba(255, 255, 255, .5);
 }
 /* DF-112：红叉＝正圆，直径与文字行高一致（1.5em），点击区就是整个圆 */
 .ft-user-clear-inline {
@@ -2786,6 +2783,11 @@
 .ptt-reply.live {
   border-color: rgba(190, 150, 255, .55);
   box-shadow: 0 0 18rpx rgba(150, 110, 240, .35);
+}
+/* DF-114：未完待续的暂存块——虚框、淡一档，明说还没发出去 */
+.ptt-reply.pending {
+  opacity: .62;
+  border-style: dashed;
 }
 /* 自己说过的那句：留在浮层里回看，靠右、浅一档，跟回复区分开 */
 .ptt-reply.mine {

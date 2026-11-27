@@ -104,19 +104,21 @@
       <!-- DF-72：自由对话区作为一个整体，用户语音转文字输入区紧贴下方 AI 语音播报卡片 -->
       <view class="pc-empty-hint {{freeTalk ? 'ft-user-line' : ''}}" id="pcEmptyHint"
             wx:if="{{freeTalk || (!pinned && !sentVisible)}}">
-        <view class="ft-user-row" wx:if="{{freeTalk}}">
-          <!-- DF-110：小绿点常亮（等待时缓慢闪），右边空着时提示「您随时可以说话」 -->
-          <text class="ft-mic blink">●</text>
-          <!-- DF-112：文字、红叉、倒计时连成一段行内流；整个文字块最多六行高，
-               超出后顶部老字被自然挤出可视区（底部对齐＋裁切），最后一个字和红叉始终在右下角。 -->
-          <view class="ft-user-text-wrap">
-            <text class="ft-user-text {{ftCountdown ? 'has-cd' : ''}}" wx:if="{{ftUserText}}">{{ftUserText}}<text
-                  class="ft-user-clear-inline" wx:if="{{ftPhase === 'listening'}}"
-                  catchtap="onRecUserClear">✕</text></text>
-            <text class="ft-user-idle" wx:else>您随时可以说话</text>
-            <text class="ft-countdown-corner" wx:if="{{ftCountdown}}">{{ftCountdown}}</text>
+        <block wx:if="{{freeTalk}}">
+          <view class="ft-user-row">
+            <!-- DF-110：小绿点常亮（等待时缓慢闪），右边空着时提示「您随时可以说话」 -->
+            <text class="ft-mic blink">●</text>
+            <!-- DF-112：整个文字块最多六行高，超出后顶部老字被挤出可视区，最后一个字和红叉停在右下角 -->
+            <view class="ft-user-text-wrap">
+              <text class="ft-user-text" wx:if="{{ftUserText}}">{{ftUserText}}<text
+                    class="ft-user-clear-inline" wx:if="{{ftPhase === 'listening'}}"
+                    catchtap="onRecUserClear">✕</text></text>
+              <text class="ft-user-idle" wx:else>您随时可以说话</text>
+            </view>
           </view>
-        </view>
+          <!-- DF-114：倒计时在识别框外面右下角，不占文字宽度 -->
+          <text class="ft-countdown-corner" wx:if="{{ftCountdown}}">{{ftCountdown}}</text>
+        </block>
         <block wx:elif="{{idleQuote}}">
           <text class="idle-quote-text">{{idleQuote.text}}</text>
           <text class="idle-quote-translation" wx:if="{{idleQuote.translation}}">{{idleQuote.translation}}</text>
@@ -215,9 +217,10 @@
   <!-- DF-163：自由对话也留痕——问一句、答一句排在这里，能往回翻，不再只有一条会覆盖的字幕 -->
   <view class="ft-replies" wx:if="{{freeTalk && !pttMode && pttReplies.length && !inputOpen}}">
     <scroll-view class="ft-replies-scroll" scroll-y scroll-into-view="{{pttAnchor}}" scroll-with-animation="{{true}}">
-      <view class="ptt-reply {{item.speaking ? 'live' : ''}} {{item.role === 'user' ? 'mine' : ''}}" id="ptt-{{item.id}}"
+      <view class="ptt-reply {{item.speaking ? 'live' : ''}} {{item.role === 'user' ? 'mine' : ''}} {{item.pending ? 'pending' : ''}}" id="ptt-{{item.id}}"
             wx:for="{{pttReplies}}" wx:key="id" bindtap="onPttReplyTap" data-idx="{{index}}">
         <text class="ptt-reply-who" wx:if="{{item.who}}">{{item.who}}：</text><text class="ptt-reply-text">{{item.text}}</text>
+        <text class="ptt-reply-tag" wx:if="{{item.pending}}">未完待续 · 暂存</text>
         <text class="ptt-reply-tag" wx:if="{{item.speaking}}">播报中 · 点此停止</text>
       </view>
     </scroll-view>
@@ -234,9 +237,10 @@
     <!-- 回复区浮在这条之上：最多 5 行，框内上滚回看，不占页面高度（不再把头像区顶掉） -->
     <view class="ptt-replies-wrap {{pttReplies.length ? '' : 'is-empty'}}" catchtap="noop">
       <scroll-view class="ptt-replies" scroll-y scroll-into-view="{{pttAnchor}}" scroll-with-animation="{{true}}">
-        <view class="ptt-reply {{item.speaking ? 'live' : ''}} {{item.role === 'user' ? 'mine' : ''}}" id="ptt-{{item.id}}"
+        <view class="ptt-reply {{item.speaking ? 'live' : ''}} {{item.role === 'user' ? 'mine' : ''}} {{item.pending ? 'pending' : ''}}" id="ptt-{{item.id}}"
               wx:for="{{pttReplies}}" wx:key="id" bindtap="onPttReplyTap" data-idx="{{index}}">
           <text class="ptt-reply-who" wx:if="{{item.who}}">{{item.who}}：</text><text class="ptt-reply-text">{{item.text}}</text>
+          <text class="ptt-reply-tag" wx:if="{{item.pending}}">未完待续 · 暂存</text>
           <text class="ptt-reply-tag" wx:if="{{item.speaking}}">播报中 · 点此停止</text>
         </view>
         <view class="ptt-empty" wx:if="{{pttReplies.length === 0}}">{{recording ? '松开手我再看你说了什么' : '这边等回复…'}}</view>

@@ -1595,6 +1595,7 @@ FreeTalk.prototype._bargeIn = function (text) {
   this._muteDeltas = true;
   this._resetSpeech();
   this._sendUser(text);
+  this._flushDraft('插话');   // DF-114：插话是明确意图，不等沉默收口
   // 网站 _ftBargeIn：插话是明确意图，不等待合并窗口，直接发出
   if (this._channel && typeof this._channel.flushNow === 'function') this._channel.flushNow();
 };
@@ -1621,10 +1622,32 @@ FreeTalk.prototype._resetSpeech = function () {
   this._resumeAsr('打断后恢复');
 };
 
+/** DF-114：一段话先攒着——连续定稿（中间只是换气）先不进通道，
+ *  1.2 秒内没有新内容才拼成一整段正式发出；识别区一直显示攒起来的全文。 */
 FreeTalk.prototype._sendUser = function (text) {
   if (!this._active || !this._channel) return;
-  this._logUser(text, true);
-  console.log('[ft] 送出用户文本 | len =', String(text || '').length);
+  var t = String(text || '').trim();
+  if (!t) return;
+  // 与已攒内容拼接：中文直接接，英文/数字留一个空格
+  var prev = this._draftBuf || '';
+  this._draftBuf = prev && /[A-Za-z0-9]$/.test(prev) && /^[A-Za-z0-9]/.test(t)
+    ? prev + ' ' + t : prev + t;
+  this._logUser(this._draftBuf, true);
+  if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
+  var self = this;
+  this._draftTimer = setTimeout(function () {
+    self._draftTimer = null;
+    self._flushDraft('沉默收口');
+  }, 1200);
+};
+
+/** 把攒好的一整段真正送进通道（此时才算「发出」） */
+FreeTalk.prototype._flushDraft = function (why) {
+  var t = String(this._draftBuf || '').trim();
+  this._draftBuf = '';
+  if (!t || !this._active || !this._channel) return;
+  if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
+  console.log('[ft] 送出用户文本 | len =', t.length, '| 收口 =', why || '-');
   // 本轮耗时桶：录音侧时间戳来自 asr 的 final meta，回复侧在 delta/首播/end 上补点
   var meta = this._asrMeta || {};
   this._asrMeta = null;
@@ -1643,7 +1666,7 @@ FreeTalk.prototype._sendUser = function (text) {
   // 不立即 flush：交给通道的合并窗口（句末 200ms / 长句 350ms / 短句 500ms / 未完结 +300ms），
   // 停顿后自动发出，与网站 pushFragment 的行为一致。
   // 调试期标记：所有从小程序发出的文本都带来源后缀，便于在飞书聊天区区分「小程序发的」和「网页/飞书发的」
-  this._channel.pushFragment(String(text || '') + '（来自万机小程序）');
+  this._channel.pushFragment(t + '（来自万机小程序）');
   this._chanBusy = true;
   this._replyOpen = true;          // 发出即进入「本轮未结束」：界面显示生成中，而不是等你说
   this._spokeThisReply = false;
@@ -1903,6 +1926,8 @@ FreeTalk.prototype._newExchange = function () {
  * 已经清过的轮次再次调用是空操作，不会重复 flush、不会打第二条日志。
  */
 FreeTalk.prototype._clearUserLine = function () {
+  // DF-114：换轮前把攒着的那段先发掉，别让它跨轮拼到下一句里
+  if (this._draftBuf) this._flushDraft('换轮收口');
   var item = this._curId ? this._findLog(this._curId) : null;
   this._uiText = '';
   this._uiFinal = false;
@@ -2176,6 +2201,8 @@ FreeTalk.prototype.cancelUser = function () {
 FreeTalk.prototype.stop = function () {
   if (!this._active) return;
   this._active = false;
+  if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
+  this._draftBuf = '';
   if (this._ttsOff) { this._ttsOff(); this._ttsOff = null; }
   try { asr.stopContinuous(); } catch (e) { /* 忽略 */ }
   try { tts.stop(true); } catch (e) { /* 忽略 */ }

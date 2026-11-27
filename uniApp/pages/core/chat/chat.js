@@ -728,13 +728,14 @@ Page({
       // DF-109：每一段定稿的话都落一行，连续说几段就留几段
       //（服务端回声一轮只回一句，靠它记会只剩第一段）
       onUserSay: function (text) {
+        self._dropChunks();
         self._pttPushReply(text, 'seg:' + (++self._pttSegSeq), 'user');
       },
       onLog: function (items) {
         var list = items || [];
         // 网站口径：#pcEmptyHint 只显示用户最近一句话；AI 文字进 .tts-lines/#ttsBody
         var top = list[0] || null;
-        var fp = self._ftTextPatch(top ? (top.user || '') : '');
+        var fp = self._ftTextPatch(top ? (top.user || '') : '', true);
         self.setData({
           ftUserText: fp.ftUserText,
           ftTextLong: fp.ftTextLong,
@@ -4434,11 +4435,38 @@ Page({
     }, 20000);
   },
 
-  /** DF-110：识别文字每次刷新都算一次「是否超过 6 行」，并把滚动条顶到最后一行 */
-  _ftTextPatch: function (text) {
+  /** DF-110/114：识别文字刷新。超过 200 字时，前面那 200 字作为「未完待续」暂存到聊天记录，
+   *  识别区只留剩下的部分；等整段定稿正式送出时，暂存块撤掉、换成完整一条。 */
+  _ftTextPatch: function (text, stage) {
     var s = String(text || '');
+    if (stage && s.length > 200) {
+      this._stageChunk(s.slice(0, 200));
+      s = s.slice(200);
+    }
     this._ftScrollTop = (this._ftScrollTop || 0) + 9999;
     return { ftUserText: s, ftTextLong: s.length > 90, ftScrollTop: this._ftScrollTop };
+  },
+
+  /** 暂存一段「未完待续」：只上屏、不进服务端；同样的内容不重复加 */
+  _stageChunk: function (chunk) {
+    var c = String(chunk || '');
+    if (!c) return;
+    var arr = (this.data.pttReplies || []).slice();
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i].pending && arr[i].text === c) return;
+    }
+    var seq = (this._pttSeq || 0) + 1;
+    this._pttSeq = seq;
+    arr.push({ id: 'r' + seq, key: 'chunk:' + seq, role: 'user', text: c, pending: true, who: '' });
+    this.setData({ pttReplies: arr, pttAnchor: 'ptt-r' + seq });
+  },
+
+  /** 正式送出前撤掉所有「未完待续」暂存块 */
+  _dropChunks: function () {
+    var arr = (this.data.pttReplies || []).filter(function (x) {
+      return String(x.key || '').indexOf('chunk:') !== 0;
+    });
+    this.setData({ pttReplies: arr });
   },
 
   /** 对讲回复逐条排：同一轮（exchange）只占一行，分段到了就换这一行的字。
