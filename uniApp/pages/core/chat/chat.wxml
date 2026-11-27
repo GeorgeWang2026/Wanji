@@ -266,13 +266,13 @@
     </view>
   </view>
 
-  <!-- 合规免责声明：默认展示；对讲态整条收起（主公 2026-11-25：麦克风模式下界面要干净） -->
-  <view class="disclaimer-bar {{recording && !pttMode ? 'asr-live' : ''}}" wx:if="{{!pttMode}}">
-    <scroll-view wx:if="{{recording && !pttMode && ftUserText}}" scroll-y class="disclaimer-asr">
+  <!-- DF-106：按主公 2026-11-27 要求删掉「内容仅供传统文化交流…」那句免责声明。
+       这条容器只保留录音时的实时字幕，不再常驻、不再占高度。 -->
+  <view class="disclaimer-bar asr-live" wx:if="{{!pttMode && recording}}">
+    <scroll-view wx:if="{{ftUserText}}" scroll-y class="disclaimer-asr">
       <text>{{ftUserText}}</text>
     </scroll-view>
-    <view class="asr-close" wx:if="{{recording && !pttMode}}" catchtap="onRecUserClear">×</view>
-    <block wx:if="{{!recording}}">内容仅供传统文化交流与趣味参考，不构成任何决策或投资建议</block>
+    <view class="asr-close" catchtap="onRecUserClear">×</view>
   </view>
 
   <!-- ============ 底部：输入面板 ============ -->
