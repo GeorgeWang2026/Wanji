@@ -595,7 +595,13 @@ FreeTalk.prototype.start = function () {
     onClientEventAck: function (data) {
       try { self.onClientEventAck(data); } catch (err) { /* 忽略 */ }
     },
-    onUserText: function () { /* 通道回显由本地先展示，避免重复 */ }
+    // DF-112：这条是「真正写到连接上」的回执（合并窗口过完、_send 成功那一刻才调）。
+    // 聊天记录只认这里，识别定稿但没发出去的段不会提前出现。
+    onUserText: function (text) {
+      var t = String(text || '').replace(/（来自万机小程序）\s*$/, '').trim();
+      if (!t) return;
+      try { self.onUserSay(t); } catch (err) { /* 忽略 */ }
+    }
   });
 
   // 真机排查结论：连续识别此前只在通道 session.ready 之后才启动，
@@ -737,6 +743,8 @@ FreeTalk.prototype._ensureAsr = function (opts) {
       onPartial: function (text) {
         if (!self._active) return;
         var t = String(text || '').trim();
+        if (!t) return;
+        t = self._applyCut(t);   // DF-112：红叉清掉的那段不再吐回来
         if (!t) return;
         var n = self._diagPartial = (self._diagPartial || 0) + 1;
         var show = n <= 3 || n % 10 === 0;
@@ -882,6 +890,7 @@ FreeTalk.prototype._speakGreetingNow = function (why) {
 FreeTalk.prototype._onAsrFinal = function (text, meta) {
   if (!this._active) return;
   var t = String(text || '').trim();
+  t = this._applyCut(t);   // DF-112：红叉清掉的那段连同 final 一起剥掉
   console.log('[ft] asr final | len =', t.length);
   // 录音侧时间戳（停口/stop/onStop）先挂起来，真正送出时建本轮耗时桶
   if (meta) this._asrMeta = meta;
@@ -1572,6 +1581,17 @@ FreeTalk.prototype._bargeStop = function () {
   console.log('[ft] 用户开口 → 立即停播（收音保持）| +' + (Date.now() - this._t0) + 'ms');
 };
 
+/** DF-112：点红叉＝真清空。ASR 的 partial 是一直累积的，光清界面它会把前面那段再吐回来；
+ *  这里记住「已清掉的前缀」，后续文字把这截剥掉，只显示清空之后新说的部分。 */
+FreeTalk.prototype._applyCut = function (t) {
+  var p = this._cutPrefix;
+  if (!p) return t;
+  if (t.indexOf(p) === 0) return t.slice(p.length).replace(/^[，,。.、\s]+/, '');
+  if (p.indexOf(t) === 0) return '';   // 还在被清掉的那一截里
+  this._cutPrefix = '';                // 已对不上：说明换段了，作废
+  return t;
+};
+
 /** 打断：停播 + 丢弃未播内容（不自动续播），随后把这句话当新输入立即发出 */
 FreeTalk.prototype._bargeIn = function (text) {
   // 先静音上一轮残留 delta，再由通道打断并作为新输入发出
@@ -1607,9 +1627,6 @@ FreeTalk.prototype._resetSpeech = function () {
 FreeTalk.prototype._sendUser = function (text) {
   if (!this._active || !this._channel) return;
   this._logUser(text, true);
-  // DF-112：只有真正送出去的句子才进聊天记录（原来在 _logUser 里就上屏，
-  // 结果还没发、或被去重/取消的段也先显示成「已发送」）
-  try { this.onUserSay(String(text || '').trim()); } catch (e) { /* 页面异常不影响发送 */ }
   console.log('[ft] 送出用户文本 | len =', String(text || '').length);
   // 本轮耗时桶：录音侧时间戳来自 asr 的 final meta，回复侧在 delta/首播/end 上补点
   var meta = this._asrMeta || {};
@@ -2150,6 +2167,8 @@ FreeTalk.prototype.sendEvent = function (name, data) {
 FreeTalk.prototype.cancelUser = function () {
   if (!this._active) return false;
   this._setCountdown(-1);    // 撤掉倒计时：不再到点自动发出
+  // DF-112：真清空——记住这段已清掉的文字，后面 ASR 再吐同一段前缀时剥掉
+  this._cutPrefix = String(this._uiText || '').trim();
   this._clearUserLine();     // 清空当前用户行并刷新 UI（复用既有唯一清空入口）
   try { this.onCountdown(''); } catch (e) { /* 忽略 */ }
   // 清空后重新提示「可以开始说话了」，避免用户行空无一物

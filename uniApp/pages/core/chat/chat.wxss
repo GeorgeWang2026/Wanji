@@ -193,6 +193,7 @@
   overflow: hidden;
   display: flex;
   align-items: flex-end;
+  position: relative;
 }
 .ft-user-text {
   width: 100%;
@@ -200,20 +201,35 @@
   word-break: break-all;
   white-space: normal;
 }
+/* DF-112：倒计时固定在识别区右下角，不再跟文字流走；文字右侧让出一块，免得被压住 */
+.ft-user-text.has-cd {
+  padding-right: 150rpx;
+}
+.ft-countdown-corner {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 0 10rpx;
+  border-radius: 8rpx;
+  font-size: 22rpx;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, .55);
+  background: rgba(30, 16, 51, .78);
+}
+/* DF-112：红叉＝正圆，直径与文字行高一致（1.5em），点击区就是整个圆 */
 .ft-user-clear-inline {
   display: inline-block;
-  margin-left: 10rpx;
-  padding: 2rpx 16rpx;
-  line-height: 40rpx;
-  border-radius: 999rpx;
+  width: 1.5em;
+  height: 1.5em;
+  line-height: 1.5em;
+  margin-left: 8rpx;
+  border-radius: 50%;
+  text-align: center;
   font-size: 26rpx;
   color: #ff8a95;
   background: rgba(255, 93, 93, .16);
   border: 1rpx solid rgba(255, 93, 93, .55);
-}
-.ft-countdown-inline {
-  color: rgba(255, 255, 255, .42);
-  font-size: 22rpx;
+  vertical-align: middle;
 }
 .ft-user-idle {
   flex: 1 1 auto;
