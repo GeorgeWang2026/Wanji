@@ -715,7 +715,9 @@ Page({
         if (row) {
           self.setData({ ftStatus: row[0], ftPhase: row[1] });
           // 自由对话「轮到你说（接收语音）」阶段，咨询面板必须展开，否则看不到自由对话区
-          if (row[1] === 'listening') self.setData({ topOpen: true });
+          // DF-107：对讲态不许自动展开——松手、收到回复都不算离开对讲；
+          // 只有点头像或手动展开标题栏才切（否则回复一落地就弹回自由对话界面，同一段回复两边各显示一遍）。
+          if (row[1] === 'listening' && !self.data.pttMode) self.setData({ topOpen: true });
           // DF-72 追加：生成中（已发送等回复空档）期间，AI 播报卡显示随机金句/提示语
           if (row[1] === 'thinking') self._startFtThinkingHint();
           else self._stopFtThinkingHint();
