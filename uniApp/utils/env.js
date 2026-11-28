@@ -17,7 +17,7 @@ var ENV = 'prod'; // 'dev' | 'prod'
  * 每次上传体验版 / 提交前手动改一次，真机日志里出现这行才说明跑的是本次代码。
  * 「真机调试」「预览」跑的是开发者工具当前工作区代码；「体验版」跑的是上次上传的包。
  */
-var BUILD_TAG = 'wanji-mp / 2026-11-28 / df139-who-hub';
+var BUILD_TAG = 'wanji-mp / 2026-11-28 / df140-session-timeline';
 
 var CONFIG = {
   dev: {

@@ -461,23 +461,45 @@
       </scroll-view>
   </view>
 
-  <!-- ============ 会话问题列表：全屏页面形态（DF-104，复用 fs-page，渲染 sessionLog） ============ -->
+  <!-- ============ 会话记录：按天时间线（DF-140，date + before_seq 翻页） ============ -->
   <view class="fs-page" wx:if="{{showSessionLog}}" style="padding-top:{{statusBarH}}px;">
     <view class="fs-header">
       <view class="fs-back" hover-class="press-zone" catchtap="closeSessionLog">
         <text class="fs-back-ico">‹</text>
       </view>
-      <text class="fs-title">🕘 当前会话</text>
+      <text class="fs-title">🕘 会话记录</text>
     </view>
-    <scroll-view class="modal-body fs-body" scroll-y enhanced="{{true}}" show-scrollbar="{{false}}">
+
+    <!-- 有记录的日子（新的在前），点标签跳到那天 -->
+    <scroll-view class="session-days" scroll-x enhanced="{{true}}" show-scrollbar="{{false}}" wx:if="{{sessionDays.length > 0}}">
+      <view class="session-day {{item.active ? 'active' : ''}}" wx:for="{{sessionDays}}" wx:key="date"
+            data-date="{{item.date}}" catchtap="onSessionDayTap">
+        <text class="session-day-label">{{item.label}}</text>
+        <text class="session-day-count">{{item.count}} 条</text>
+      </view>
+    </scroll-view>
+
+    <scroll-view class="modal-body fs-body session-tl" scroll-y enhanced="{{true}}" show-scrollbar="{{false}}">
       <view class="chat-empty" wx:if="{{sessionLogLoading && sessionLog.length === 0}}">加载中…</view>
-      <view class="chat-empty" wx:elif="{{sessionLog.length === 0}}">当前会话还没有消息</view>
+      <view class="chat-empty" wx:elif="{{sessionLog.length === 0}}">这一天还没有记录</view>
       <block wx:else>
-        <view class="session-msg {{item.role === 'user' ? 'user' : 'ai'}}" wx:for="{{sessionLog}}" wx:key="_i">
-          <view class="session-msg-who">{{item.role === 'user' ? '我' : (item.who || '玄机子')}}</view>
-          <view class="session-msg-bubble">{{item.content}}</view>
-          <view class="session-msg-time" wx:if="{{item.timeText}}">{{item.timeText}}</view>
+        <view class="session-tl-item {{index === sessionLog.length - 1 ? 'last' : ''}}" wx:for="{{sessionLog}}" wx:key="key">
+          <view class="session-tl-rail">
+            <view class="session-tl-dot {{item.role === 'user' ? 'user' : 'ai'}}"></view>
+          </view>
+          <view class="session-tl-main">
+            <view class="session-tl-meta">
+              <text class="session-tl-time">{{item.timeText}}</text>
+              <text class="session-tl-sep">·</text>
+              <text class="session-tl-sid">会话 {{item.sid}}</text>
+              <text class="session-tl-sep">·</text>
+              <text class="session-tl-who {{item.role === 'user' ? 'user' : 'ai'}}">{{item.who}}</text>
+            </view>
+            <view class="session-tl-text">{{item.content}}</view>
+          </view>
         </view>
+        <view class="session-tl-more" wx:if="{{sessionHasMore}}" hover-class="press-zone"
+              catchtap="loadMoreSessionLog">{{sessionLogLoading ? '加载中…' : '加载更早的记录'}}</view>
       </block>
     </scroll-view>
   </view>

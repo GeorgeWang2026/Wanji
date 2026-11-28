@@ -165,28 +165,34 @@ function fmtTime(v) {
   return p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
 
-/** DF-72/追加：会话聊天记录时间，可读格式（取 created_at，兼容毫秒时间戳数字 / ISO 字符串）。
- *  当天 → 今天 HH:mm；昨天 → 昨天 HH:mm；同年更早 → M月D日 HH:mm；跨年 → YYYY年M月D日 HH:mm。 */
-function fmtSlTime(v) {
+/** DF-140：按天时间线的日期标签——今天/昨天/M月D日（date=all 显示「全部」） */
+function fmtDayLabel(day) {
+  if (!day) return '';
+  if (day === 'all') return '全部';
+  var parts = String(day).split('-');
+  if (parts.length !== 3) return String(day);
+  var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  if (isNaN(d.getTime())) return String(day);
+  var now = new Date();
+  function dayStart(x) { return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); }
+  var diff = Math.round((dayStart(now) - dayStart(d)) / 86400000);
+  if (diff === 0) return '今天';
+  if (diff === 1) return '昨天';
+  return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+}
+
+/** DF-140：时间线只显示时刻 HH:mm（日期由上方日期标签交代；兼容秒/毫秒时间戳与 ISO 串） */
+function fmtClock(v) {
   if (!v) return '';
   var d;
   if (typeof v === 'number') {
-    d = new Date(v < 1e12 ? v * 1000 : v);   // 秒级/毫秒级时间戳统一按毫秒解析
+    d = new Date(v < 1e12 ? v * 1000 : v);
   } else {
     d = new Date(String(v));
   }
   if (isNaN(d.getTime())) return String(v);
   function p(n) { return n < 10 ? '0' + n : '' + n; }
-  var hhmm = p(d.getHours()) + ':' + p(d.getMinutes());
-  var now = new Date();
-  function dayStart(x) { return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); }
-  var diff = Math.round((dayStart(now) - dayStart(d)) / 86400000);
-  if (diff === 0) return '今天 ' + hhmm;
-  if (diff === 1) return '昨天 ' + hhmm;
-  if (d.getFullYear() === now.getFullYear()) {
-    return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hhmm;
-  }
-  return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hhmm;
+  return p(d.getHours()) + ':' + p(d.getMinutes());
 }
 
 /** 参考页 _chatState.items 同时包含根与追问（追问 target_id = 根 id）；
@@ -347,7 +353,12 @@ Page({
     agentSessionId: '',    // 当前智能体会话 id（页面进入即建立）
     sessionLog: [],        // 当前会话消息流（/agent/session/messages，时间正序）
     sessionLogLoading: false,
-    showSessionLog: false, // 会话问题列表弹层（复用咨询记录弹层样式）
+    /* ---- DF-140：会话记录按天时间线 ---- */
+    sessionDays: [],       // 有记录的日子（新的在前，[{date, label, count, active}]）
+    sessionDate: '',       // 当前查看的日期（YYYY-MM-DD；空 = 服务端默认今天）
+    sessionHasMore: false, // 当前这一天还有更早的消息
+    sessionNextBeforeSeq: '', // 往前翻的游标（服务端 next_before_seq）
+    showSessionLog: false, // 会话记录全屏页
     deepDraft: '',         // 置顶「当前问题」草稿文本（DEEP_DRAFT 通知写入）
     deepDraftVersion: 0,   // 草稿版本号（放弃/编辑用 CAS）
     showDeepDraft: false,  // 草稿确认区是否显示（自由对话区顶部）
@@ -1443,30 +1454,59 @@ Page({
       });
   },
 
-  /** 拉取当前会话消息流（原有问题先显示，自由对话区在其下方） */
-  loadSessionMessages: function (sid) {
+  /** DF-140：拉取会话记录——按天取（默认今天），翻页带 date + before_seq。
+   *  opts: { date, beforeSeq, append }；append=true 表示「往更早翻一页」，结果接在列表前面。 */
+  loadSessionMessages: function (sid, opts) {
     var self = this;
+    var o = opts || {};
+    var date = o.date !== undefined ? o.date : this.data.sessionDate;
+    var sidStr = sid || this.agentSessionId || '';
+    var url = '/agent/session/messages?session_id=' + encodeURIComponent(sidStr) + '&limit=50';
+    if (date) url += '&date=' + encodeURIComponent(date);
+    if (o.beforeSeq) url += '&before_seq=' + encodeURIComponent(o.beforeSeq);
     this.setData({ sessionLogLoading: true });
-    api.request('/agent/session/messages?session_id=' + encodeURIComponent(sid || this.agentSessionId || '') + '&limit=50')
+    return api.request(url)
       .then(function (res) {
         if (!res || res.code !== 0 || !res.data) throw new Error((res && (res.detail || res.msg)) || '加载失败');
-        var msgs = (res.data.messages || []).map(function (m, i) {
+        var d = res.data;
+        var curDate = d.date || date || '';
+        // DF-140：每条记录带「时间 · 会话号 · 发送人」；会话号取会话 id 末 6 位（同一天同一会话固定）
+        var sidShort = String(d.session_id || sidStr || '').slice(-6) || '—';
+        var msgs = (d.messages || []).map(function (m) {
           return {
             role: m.role,                 // 'user' | 'assistant'
             content: m.content || '',
             // DF-138：历史消息也署真名（以前一律回落玄机子）
-            who: m.role === 'assistant'
-              ? self._whoOf(m.who || m.front || m.served_by || m.agent || m.from)
-              : '',
-            timeText: fmtSlTime(m.created_at),
+            who: m.role === 'user'
+              ? '我'
+              : self._whoOf(m.who || m.front || m.served_by || m.agent || m.from),
+            sid: sidShort,
+            timeText: fmtClock(m.created_at),
             seq: m.seq,
-            _i: i                         // 稳定渲染 key（seq 可能缺省）
+            key: String(m.message_id || (curDate + '-' + m.seq))
           };
         });
-        self.setData({ sessionLog: msgs, sessionLogLoading: false });
+        var merged = o.append ? msgs.concat(self.data.sessionLog) : msgs;
+        self.setData({
+          sessionLog: merged,
+          sessionDate: curDate,
+          // 按 days 渲染日期标签（有记录的日子，新的在前）
+          sessionDays: (d.days || []).map(function (x) {
+            var day = (x && x.date) || '';
+            return {
+              date: day,
+              label: fmtDayLabel(day),
+              count: Number((x && x.count) || 0),
+              active: day === curDate
+            };
+          }),
+          sessionHasMore: !!d.has_more,
+          sessionNextBeforeSeq: d.next_before_seq || '',
+          sessionLogLoading: false
+        });
         // DF-127：会话里还有上一轮对话 → 进门恢复根问题；没有对话（例如刚「重新开始」）
-        //         就不摆根问题，免得重新开始后又被旧记录飘回来
-        if (msgs.length) self._restoreEntryRoot();
+        //         就不摆根问题，免得重新开始后又被旧记录飘回来。翻旧页不重复触发。
+        if (merged.length && !o.append) self._restoreEntryRoot();
       })
       .catch(function (err) {
         self.setData({ sessionLogLoading: false });
@@ -1474,7 +1514,25 @@ Page({
       });
   },
 
-  /** 打开会话问题列表弹层（复用咨询记录弹层） */
+  /** DF-140：点日期标签，跳到那天（翻页游标随之重置） */
+  onSessionDayTap: function (e) {
+    var day = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.date) || '';
+    if (!day || day === this.data.sessionDate || this.data.sessionLogLoading) return;
+    this.loadSessionMessages(this.agentSessionId, { date: day });
+  },
+
+  /** DF-140：当前这一天往更早翻一页（沿用 date + before_seq） */
+  loadMoreSessionLog: function () {
+    if (this.data.sessionLogLoading || !this.data.sessionHasMore) return;
+    var before = this.data.sessionNextBeforeSeq ||
+      (this.data.sessionLog[0] && this.data.sessionLog[0].seq) || '';
+    if (!before) return;
+    this.loadSessionMessages(this.agentSessionId, {
+      date: this.data.sessionDate, beforeSeq: before, append: true
+    });
+  },
+
+  /** 打开会话记录全屏页 */
   openSessionLog: function () {
     if (!this.data.loggedIn) {
       this.pendingAction = 'sessionLog';
@@ -2873,7 +2931,7 @@ Page({
   _restartSession: function (opts) {
     var self = this;
     opts = opts || {};
-    self.setData({ sessionLog: [] });
+    self.setData({ sessionLog: [], sessionDays: [], sessionDate: '', sessionHasMore: false, sessionNextBeforeSeq: '' });
     api.request('/agent/session/restart', { method: 'POST', data: {} })
       .then(function (res) {
         if (!res || res.code !== 0 || !res.data || !res.data.session_id) {
@@ -2951,6 +3009,8 @@ Page({
           freeMode: false,
           freeQuestion: '',
           sessionLog: [],        // DF-104：清空旧会话记录，等新 session 重新拉取
+          // DF-140：按天时间线跟着新会话重来（回默认今天）
+          sessionDays: [], sessionDate: '', sessionHasMore: false, sessionNextBeforeSeq: '',
           // D-02：两套皮肤共用的问答记录，只在这里（重新开始）清
           pttReplies: [], pttDraft: '', pttSentText: '', pttCountdown: 0, pttHint: '',
           // DF-121：三张「深度解读已生成」卡跟着上一轮，重新开始必须清掉，否则一直挂在顶部
@@ -4857,6 +4917,10 @@ Page({
       // DF-104：清空智能体会话/问题列表/置顶草稿
       agentSessionId: '',
       sessionLog: [],
+      sessionDays: [],
+      sessionDate: '',
+      sessionHasMore: false,
+      sessionNextBeforeSeq: '',
       showSessionLog: false,
       showDeepDraft: false,
       deepDraft: '',

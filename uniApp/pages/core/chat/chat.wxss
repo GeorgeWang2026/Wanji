@@ -1475,50 +1475,126 @@
   color: #b9a5dd;
 }
 
-/* DF-104：会话问题列表弹层（复用 fs-page，逐条气泡；对齐网站端 .sl-msg 左右分布 + 昵称 + 时间） */
-.session-msg {
-  max-width: 86%;
-  margin-bottom: 18rpx;
-  word-break: break-word;
+/* DF-140：会话记录——按天时间线（日期标签 + 「时间 · 会话号 · 发送人」+ 换行正文） */
+.session-days {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 4rpx 24rpx 16rpx;
+  box-sizing: border-box;
 }
-.session-msg.user {
-  margin-left: auto;
-  text-align: right;
+.session-day {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 118rpx;
+  margin-right: 14rpx;
+  padding: 12rpx 20rpx;
+  border-radius: 18rpx;
+  background: rgba(255, 255, 255, .05);
+  border: 1rpx solid rgba(255, 255, 255, .08);
 }
-.session-msg.ai {
-  margin-right: auto;
-  text-align: left;
+.session-day.active {
+  background: linear-gradient(135deg, rgba(147, 112, 219, .5), rgba(100, 80, 170, .4));
+  border-color: rgba(180, 150, 235, .6);
 }
-.session-msg-who {
-  margin-bottom: 6rpx;
-  font-size: 22rpx;
+.session-day-label {
+  font-size: 24rpx;
+  color: #e8dff5;
+}
+.session-day-count {
+  margin-top: 4rpx;
+  font-size: 19rpx;
   color: #8a75b0;
 }
-.session-msg-bubble {
-  display: inline-block;
-  max-width: 100%;
-  padding: 16rpx 22rpx;
-  border-radius: 24rpx;
+.session-day.active .session-day-count {
+  color: #d9cdf0;
+}
+
+.session-tl {
+  padding: 8rpx 4rpx calc(24rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+.session-tl-item {
+  display: flex;
+  padding-bottom: 26rpx;
+}
+.session-tl-rail {
+  position: relative;
+  flex: 0 0 30rpx;
+  display: flex;
+  justify-content: center;
+}
+/* 竖线贯穿各条；最后一条不画 */
+.session-tl-rail::after {
+  content: '';
+  position: absolute;
+  top: 18rpx;
+  bottom: -8rpx;
+  left: 50%;
+  width: 2rpx;
+  margin-left: -1rpx;
+  background: rgba(147, 112, 219, .25);
+}
+.session-tl-item.last .session-tl-rail::after {
+  display: none;
+}
+.session-tl-dot {
+  width: 12rpx;
+  height: 12rpx;
+  margin-top: 14rpx;
+  border-radius: 50%;
+  background: #9370db;
+  box-shadow: 0 0 0 4rpx rgba(147, 112, 219, .18);
+}
+.session-tl-dot.user {
+  background: #b48cf0;
+}
+.session-tl-main {
+  flex: 1;
+  min-width: 0;
+  margin-left: 14rpx;
+}
+.session-tl-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 21rpx;
+  color: #8a75b0;
+}
+.session-tl-time {
+  color: #b9a5dd;
+}
+.session-tl-sep {
+  margin: 0 10rpx;
+  color: #6f5f8d;
+}
+.session-tl-sid {
+  color: #8a75b0;
+}
+.session-tl-who {
+  color: #c9b6e8;
+}
+.session-tl-who.user {
+  color: #8fb8e8;
+}
+.session-tl-text {
+  margin-top: 8rpx;
   font-size: 26rpx;
   line-height: 1.6;
-  text-align: left;
+  color: #e8dff5;
   white-space: pre-wrap;
+  word-break: break-word;
   overflow-wrap: anywhere;
 }
-.session-msg.user .session-msg-bubble {
-  background: linear-gradient(135deg, rgba(147, 112, 219, .5), rgba(100, 80, 170, .4));
-  color: #fff;
-  border-bottom-right-radius: 8rpx;
-}
-.session-msg.ai .session-msg-bubble {
-  background: rgba(255, 255, 255, .06);
-  color: #e8dff5;
-  border-bottom-left-radius: 8rpx;
-}
-.session-msg-time {
-  margin-top: 6rpx;
-  font-size: 20rpx;
-  color: #6f5f8d;
+.session-tl-more {
+  margin: 6rpx 0 10rpx;
+  padding: 18rpx 0;
+  border-radius: 18rpx;
+  background: rgba(255, 255, 255, .05);
+  border: 1rpx solid rgba(255, 255, 255, .08);
+  text-align: center;
+  font-size: 24rpx;
+  color: #b9a5dd;
 }
 
 /* ---------- 咨询记录条目（参考页 .chat-item） ---------- */
