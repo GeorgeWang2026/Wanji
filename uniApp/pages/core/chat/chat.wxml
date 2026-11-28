@@ -25,7 +25,13 @@
 
     <!-- DF-105：问题确认区（问题草稿＋技能信息卡片）常驻置顶。
          自由对话与对讲共用这一处、同一个位置，不再各画一份（对讲以前挂在底部文字区上）。 -->
-    <view class="confirm-dock" wx:if="{{topOpen && (showDeepDraft || subCards.length > 0)}}">
+    <view class="confirm-dock" wx:if="{{topOpen && (showDeepDraft || rootQuestion || subCards.length > 0)}}">
+      <!-- DF-127：进门恢复出来的根问题——上一轮的深度解读不再重复摆草稿，这里显示根问题；
+           下面形成的草稿确认咨询后，会作为它的子问题继续追问 -->
+      <view class="root-q-bar" wx:if="{{rootQuestion && !showDeepDraft}}">
+        <text class="ddb-label">根问题</text>
+        <view class="root-q-text">{{rootQuestion}}</view>
+      </view>
       <view class="deep-draft-bar" wx:if="{{showDeepDraft}}">
         <text class="ddb-label">当前问题</text>
         <!-- DF-125：点文字就地编辑，失去焦点（点到别处）自动保存；确认区本身不浮层 -->

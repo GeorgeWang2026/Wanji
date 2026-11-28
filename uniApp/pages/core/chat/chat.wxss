@@ -370,6 +370,25 @@
   border: 1rpx solid rgba(147, 112, 219, .6);
 }
 
+/* DF-127：进门恢复的根问题（确认区顶部，只读展示；不做编辑，避免误改历史根问题） */
+.root-q-bar {
+  margin-bottom: 12rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 20rpx;
+  background: rgba(94, 129, 172, .14);
+  border: 2rpx solid rgba(94, 129, 172, .38);
+}
+.root-q-bar .ddb-label {
+  color: #8fb2d9;
+}
+.root-q-text {
+  font-size: 28rpx;
+  line-height: 1.6;
+  color: #e8eef6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /* DF-105：问题确认区（问题草稿＋技能信息卡片）常驻置顶，自由对话与对讲共用同一处
    DF-125：按主公口径回到正常排版（不浮层），不再盖住语音识别区。 */
 .confirm-dock {

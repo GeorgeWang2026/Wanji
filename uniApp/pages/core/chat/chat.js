@@ -353,6 +353,7 @@ Page({
     showDeepDraft: false,  // 草稿确认区是否显示（自由对话区顶部）
     deepDraftEditing: false, // DF-125：草稿就地编辑态（点文字进入，失焦自动保存）
     deepDraftEdit: '',       // DF-125：编辑中的临时文本
+    rootQuestion: '',        // DF-127：进页面恢复出来的根问题（确认区显示它，不再摆上一轮草稿）
   },
 
   /* ---------------- 生命周期 ---------------- */
@@ -394,6 +395,7 @@ Page({
     this._freeCtaIntent = false;// DF-72：本次 startFlow 由免费流 CTA 触发（取消时不重进免费流）
     this._deepDraftIntent = false;// DF-72：本次 startFlow 由 DEEP_DRAFT 通知直连触发（取消时停在当前对话）
     this.agentSessionId = null;   // DF-104：当前智能体会话 id（instance，区别于 data 展示）
+    this._draftMuted = true;      // DF-127：进门先静默旧草稿帧，用户开口/发问后解除
     // DF-63/DF-64：等待期提示语轮播状态（单一实例，全页唯一）
     this._hintActive = false;
     this._hintEpoch = 0;
@@ -813,6 +815,12 @@ Page({
         // DF-104：后端收口下发的深度解读草稿 → 写入置顶「草稿确认区」，由用户点确认/放弃
         if (n && n.code === 'DEEP_DRAFT') {
           if (!self.data.loggedIn || self.data.sending) return;  // 未登录/正在发送：丢弃这一帧
+          // DF-127：刚进门、用户还没开口时，后端可能把上一轮的草稿重放一遍——直接丢，
+          //         确认区这时显示的是根问题；用户真正开口后 _draftMuted 自动解除
+          if (self._draftMuted) {
+            console.log('[chat] 进门恢复期丢弃旧草稿帧 |', String(n.draft || '').slice(0, 40));
+            return;
+          }
           var draft = String(n.draft || '').trim();
           if (n.action === 'clear' || !draft) {
             self.setData({ showDeepDraft: false, deepDraft: '', deepDraftVersion: 0, deepDraftEditing: false, deepDraftEdit: '' });
@@ -1397,6 +1405,44 @@ Page({
       });
   },
 
+  /**
+   * DF-127：进页面恢复「根问题」。
+   * 主公口径：上一轮深度解读做完退出，再进来不要把上一轮的问题草稿重新摆出来，
+   * 而是把根问题显示回确认区；后面的对话围绕它展开，新草稿确认咨询时因
+   * rootQuestionId 已存在，startFlow 会带 target_id，自然落成它的子问题。
+   */
+  _restoreEntryRoot: function () {
+    var self = this;
+    if (!api.getToken()) return;
+    if (this.rootQuestionId) return;   // 已有上下文（例如从咨询记录进来）不覆盖
+    api.request('/credits/questions?page=1&size=1')
+      .then(function (res) {
+        var items = (res && res.code === 0 && res.data && res.data.items) || [];
+        if (!items.length) return;
+        var it = items[0] || {};
+        var rootId = it.root_question_id || it.id;
+        if (!rootId) return;
+        self.rootQuestionId = rootId;
+        self.questionId = it.id || rootId;
+        self.chatMsgId = null;
+        self.threadTypes = [];
+        self.autoMetas = [];
+        // 上一轮的草稿帧不许再摆出来：等用户真正开口（识别到文字/发出提问）后放行
+        self._draftMuted = true;
+        self.setData({
+          showDeepDraft: false, deepDraft: '', deepDraftVersion: 0,
+          deepDraftEditing: false, deepDraftEdit: '',
+          rootQuestion: it.root_question || it.question || '',
+          lastQuestion: it.question || self.data.lastQuestion || ''
+        });
+        // 详情回来会补齐根问题正文、技能标签与盘面
+        self._restoreThread(rootId);
+      })
+      .catch(function (err) {
+        console.warn('[chat] 进页面恢复根问题失败：', (err && err.message) || err);
+      });
+  },
+
   /** 拉取当前会话消息流（原有问题先显示，自由对话区在其下方） */
   loadSessionMessages: function (sid) {
     var self = this;
@@ -1414,6 +1460,9 @@ Page({
           };
         });
         self.setData({ sessionLog: msgs, sessionLogLoading: false });
+        // DF-127：会话里还有上一轮对话 → 进门恢复根问题；没有对话（例如刚「重新开始」）
+        //         就不摆根问题，免得重新开始后又被旧记录飘回来
+        if (msgs.length) self._restoreEntryRoot();
       })
       .catch(function (err) {
         self.setData({ sessionLogLoading: false });
@@ -2168,7 +2217,9 @@ Page({
       self._syncStockLinked(d);      // DF-67：恢复该记录时按其实际 usages 判定证券条件池
       self.setData({
         pinned: self._pinnedFromDetail(d),
-        sentFeishuUrl: d.feishu_doc_url || ''
+        sentFeishuUrl: d.feishu_doc_url || '',
+        // DF-127：根问题正文以详情为准（列表项不一定带根问题文本）
+        rootQuestion: d.question || self.data.rootQuestion || ''
       });
       // 先按类型挂标签（详情字段已够），盘面数据回来后再补 detail
       self.syncChips();
@@ -2856,10 +2907,13 @@ Page({
           pttReplies: [], pttDraft: '', pttSentText: '', pttCountdown: 0, pttHint: '',
           // DF-121：三张「深度解读已生成」卡跟着上一轮，重新开始必须清掉，否则一直挂在顶部
           subCards: [],
-          showDeepDraft: false, deepDraft: '', deepDraftVersion: 0, deepDraftEditing: false, deepDraftEdit: ''
+          showDeepDraft: false, deepDraft: '', deepDraftVersion: 0, deepDraftEditing: false, deepDraftEdit: '',
+          // DF-127：重新开始即没有根问题，确认区不再显示上一轮的根问题文字
+          rootQuestion: ''
         });
         // DF-121：卡集是页面实例上的内存，不在 data 里；一起清，避免下次渲染又被回填
         self._skillCards = null;
+        self._draftMuted = true;   // DF-127：新会话先静默，用户开口后再接收草稿
         self.autoMetas = [];
         self.threadTypes = [];
         self._ftLogTurn = '';
@@ -3683,6 +3737,8 @@ Page({
   /* ---------------- 主流程 ---------------- */
   startFlow: async function (text) {
     this.setData({ sending: true });
+    // DF-127：用户正式开始一轮提问 → 进门恢复期的草稿静默解除
+    this._draftMuted = false;
 
     // 追问衔接的盘面还原还没完成时先等它，保证本轮用该记录当时的盘
     if (this._restorePromise) {
@@ -4497,6 +4553,8 @@ Page({
    *  「满 1000 字整段发出」由 free-talk 侧判定，页面只管显示。 */
   _ftTextPatch: function (text) {
     var s = String(text || '');
+    // DF-127：用户开口了 → 进门恢复期的草稿静默解除，之后形成的草稿就是这一轮的
+    if (s && this._draftMuted) this._draftMuted = false;
     this._ftScrollTop = (this._ftScrollTop || 0) + 9999;
     return { ftUserText: s, ftTextLong: s.length > 90, ftScrollTop: this._ftScrollTop };
   },
