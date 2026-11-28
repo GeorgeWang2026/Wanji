@@ -24,8 +24,10 @@
     </view>
 
     <!-- DF-105：问题确认区（问题草稿＋技能信息卡片）常驻置顶。
-         自由对话与对讲共用这一处、同一个位置，不再各画一份（对讲以前挂在底部文字区上）。 -->
-    <view class="confirm-dock" wx:if="{{topOpen && (showDeepDraft || subCards.length > 0)}}">
+         自由对话与对讲共用这一处、同一个位置，不再各画一份（对讲以前挂在底部文字区上）。
+         DF-130：已经有根问题时，这一整块（草稿＋上一轮技能卡）不再置顶——
+         草稿改挂到「您的问题」列表里的「新增子问题」位，避免把语音识别区压下去。 -->
+    <view class="confirm-dock" wx:if="{{topOpen && !pinned && (showDeepDraft || subCards.length > 0)}}">
       <view class="deep-draft-bar" wx:if="{{showDeepDraft}}">
         <text class="ddb-label">当前问题</text>
         <!-- DF-125：点文字就地编辑，失去焦点（点到别处）自动保存；确认区本身不浮层 -->
@@ -84,6 +86,21 @@
           <view class="chat-item-followup" wx:for="{{pinned.followups}}" wx:for-item="fu" wx:key="id"
                 catchtap="onFollowupTap" catchlongpress="onFollowupLongPress" data-idx="{{index}}">
             <text class="cif-tag">追问</text>{{fu.text}}
+          </view>
+        </view>
+
+        <!-- DF-130：根问题已存在时，本轮草稿落到列表末尾的「新增子问题」位，
+             就地可改、可就地咨询；顶部不再单独占一块。 -->
+        <view class="chat-item-draft" wx:if="{{pinnedOpen && showDeepDraft}}">
+          <text class="cid-tag">新增子问题</text>
+          <textarea wx:if="{{deepDraftEditing}}" class="ddb-edit" value="{{deepDraftEdit}}"
+                    focus="{{deepDraftEditing}}" bindinput="onDeepDraftInput" bindblur="onDeepDraftBlur"
+                    auto-height maxlength="1000" cursor-spacing="20"
+                    show-confirm-bar="{{false}}" placeholder="修改问题内容"></textarea>
+          <view class="ddb-text" wx:else catchtap="onDeepDraftEdit">{{deepDraft}}</view>
+          <view class="ddb-actions">
+            <view class="ddb-btn ddb-abandon" hover-class="press-zone" catchtap="onDeepDraftAbandon">放弃</view>
+            <view class="ddb-btn ddb-submit" hover-class="press-zone" catchtap="onDeepDraftSubmit">咨询</view>
           </view>
         </view>
       </view>

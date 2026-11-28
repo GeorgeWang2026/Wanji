@@ -385,6 +385,27 @@
   margin-top: 0;
 }
 
+/* DF-130：根问题已存在时，草稿挂在「您的问题」列表末尾的「新增子问题」位，
+   不再占面板顶部，避免把语音识别区挤下去 */
+.chat-item-draft {
+  margin-top: 12rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 18rpx;
+  background: rgba(147, 112, 219, .16);
+  border: 2rpx solid rgba(147, 112, 219, .45);
+}
+.chat-item-draft .cid-tag {
+  display: inline-block;
+  margin-bottom: 10rpx;
+  padding: 2rpx 12rpx;
+  border-radius: 10rpx;
+  font-size: 20rpx;
+  font-weight: 600;
+  letter-spacing: 1rpx;
+  color: #b886e0;
+  background: rgba(147, 112, 219, .22);
+}
+
 /* 参考页 #pinnedContext 展开后是 display:block（inline style），子块靠自身 margin 排布 */
 .pinned-context {
   display: block;
