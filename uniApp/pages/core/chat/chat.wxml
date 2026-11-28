@@ -28,7 +28,12 @@
     <view class="confirm-dock" wx:if="{{topOpen && (showDeepDraft || subCards.length > 0)}}">
       <view class="deep-draft-bar" wx:if="{{showDeepDraft}}">
         <text class="ddb-label">当前问题</text>
-        <view class="ddb-text">{{deepDraft}}</view>
+        <!-- DF-125：点文字就地编辑，失去焦点（点到别处）自动保存；确认区本身不浮层 -->
+        <textarea wx:if="{{deepDraftEditing}}" class="ddb-edit" value="{{deepDraftEdit}}"
+                  focus="{{deepDraftEditing}}" bindinput="onDeepDraftInput" bindblur="onDeepDraftBlur"
+                  auto-height maxlength="1000" cursor-spacing="20"
+                  show-confirm-bar="{{false}}" placeholder="修改问题内容"></textarea>
+        <view class="ddb-text" wx:else catchtap="onDeepDraftEdit">{{deepDraft}}</view>
         <view class="ddb-actions">
           <view class="ddb-btn ddb-abandon" hover-class="press-zone" catchtap="onDeepDraftAbandon">放弃</view>
           <view class="ddb-btn ddb-submit" hover-class="press-zone" catchtap="onDeepDraftSubmit">确认咨询</view>

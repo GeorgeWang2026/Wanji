@@ -333,6 +333,20 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+/* DF-125：草稿就地编辑框（点文字进入，失焦自动保存） */
+.ddb-edit {
+  width: 100%;
+  min-height: 88rpx;
+  max-height: 300rpx;
+  box-sizing: border-box;
+  padding: 10rpx 14rpx;
+  border-radius: 14rpx;
+  background: rgba(255, 255, 255, .06);
+  border: 1rpx solid rgba(147, 112, 219, .45);
+  font-size: 28rpx;
+  line-height: 1.6;
+  color: #fff;
+}
 .ddb-actions {
   display: flex;
   justify-content: flex-end;
@@ -357,23 +371,9 @@
 }
 
 /* DF-105：问题确认区（问题草稿＋技能信息卡片）常驻置顶，自由对话与对讲共用同一处
-   DF-121：改成浮层——挂在顶部面板下沿，不占流式布局，因此不会把头像舞台往下挤；
-   折叠顶部面板时整块收起（由 wxml 的 topOpen 控制）。 */
+   DF-125：按主公口径回到正常排版（不浮层），不再盖住语音识别区。 */
 .confirm-dock {
-  position: absolute;
-  left: 24rpx;
-  right: 24rpx;
-  top: 100%;
-  z-index: 40;
-  margin: 0;
-  padding: 16rpx;
-  max-height: 46vh;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  border-radius: 18rpx;
-  background: rgba(20, 14, 42, .96);
-  border: 1rpx solid rgba(147, 112, 219, .38);
-  box-shadow: 0 16rpx 48rpx rgba(0, 0, 0, .45);
+  margin: 0 0 12rpx;
 }
 .confirm-dock .deep-draft-bar {
   margin-bottom: 12rpx;
