@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
  * 首页 · 对话（对应 xiaoxuan.html 的聊天主流程）
  * ------------------------------------------------------------
  * 主流程：输入问题 → 关联排盘 → 积分确认/扣减 → /chat → Markdown 渲染 → 可选语音播报
@@ -351,8 +351,6 @@ Page({
     deepDraft: '',         // 置顶「当前问题」草稿文本（DEEP_DRAFT 通知写入）
     deepDraftVersion: 0,   // 草稿版本号（放弃/编辑用 CAS）
     showDeepDraft: false,  // 草稿确认区是否显示（自由对话区顶部）
-    deepDraftEditing: false, // DF-124：草稿编辑态
-    deepDraftEdit: '',       // DF-124：编辑中的临时文本
   },
 
   /* ---------------- 生命周期 ---------------- */
@@ -815,7 +813,7 @@ Page({
           if (!self.data.loggedIn || self.data.sending) return;  // 未登录/正在发送：丢弃这一帧
           var draft = String(n.draft || '').trim();
           if (n.action === 'clear' || !draft) {
-            self.setData({ showDeepDraft: false, deepDraft: '', deepDraftVersion: 0, deepDraftEditing: false, deepDraftEdit: '' });
+            self.setData({ showDeepDraft: false, deepDraft: '', deepDraftVersion: 0 });
             return;
           }
           self.setData({ showDeepDraft: true, deepDraft: draft, deepDraftVersion: Number(n.version) || 0 });
@@ -1437,53 +1435,20 @@ Page({
     this._maybeStartIdleHint();
   },
 
-  /** 草稿确认区——进入编辑（DF-124 恢复就地修改） */
-  onDeepDraftEdit: function () {
-    this.setData({ deepDraftEditing: true, deepDraftEdit: String(this.data.deepDraft || '') });
-  },
-
-  /** 草稿确认区——放弃本次编辑，保留原草稿 */
-  onDeepDraftEditCancel: function () {
-    this.setData({ deepDraftEditing: false, deepDraftEdit: '' });
-  },
-
-  onDeepDraftInput: function (e) {
-    this.setData({ deepDraftEdit: (e && e.detail && e.detail.value) || '' });
-  },
-
-  /** 草稿确认区——保存修改：写回草稿、版本号加一（CAS），尽力通知后端，不重开咨询 */
-  onDeepDraftSave: function () {
-    var t = String(this.data.deepDraftEdit || '').trim();
-    if (!t) {
-      wx.showToast({ title: '问题不能为空', icon: 'none' });
-      return;
-    }
-    var ver = Number(this.data.deepDraftVersion) || 0;
-    if (this._ft) {
-      try { this._ft.sendEvent('deep.edit', { version: ver, draft: t }); } catch (e) { /* 忽略 */ }
-    }
-    this.setData({
-      deepDraft: t,
-      deepDraftVersion: ver + 1,
-      deepDraftEditing: false,
-      deepDraftEdit: ''
-    });
-  },
-
   /** 草稿确认区——放弃：清空草稿并尽力通知后端（无通道时仅本地清空，不打断） */
   onDeepDraftAbandon: function () {
     var ver = this.data.deepDraftVersion;
     if (this._ft) {
       try { this._ft.sendEvent('deep.abandon', { version: ver }); } catch (e) { /* 忽略 */ }
     }
-    this.setData({ showDeepDraft: false, deepDraft: '', deepDraftVersion: 0, deepDraftEditing: false, deepDraftEdit: '' });
+    this.setData({ showDeepDraft: false, deepDraft: '', deepDraftVersion: 0 });
   },
 
   /** 草稿确认区——确认咨询：走既有扣费链路（startFlow），复用已收敛的付费问答 */
   onDeepDraftSubmit: function () {
     var draft = String(this.data.deepDraft || '').trim();
     if (!draft) return;
-    this.setData({ showDeepDraft: false, deepDraft: '', deepDraftVersion: 0, deepDraftEditing: false, deepDraftEdit: '' });
+    this.setData({ showDeepDraft: false, deepDraft: '', deepDraftVersion: 0 });
     this._deepDraftIntent = true;                  // 取消扣费时停在当前对话，不转免费引导流
     if (this.data.freeTalk) this.exitFreeTalk();   // 腾出页面，确认框与对话区可见
     this.startFlow(draft);
@@ -2856,7 +2821,7 @@ Page({
           pttReplies: [], pttDraft: '', pttSentText: '', pttCountdown: 0, pttHint: '',
           // DF-121：三张「深度解读已生成」卡跟着上一轮，重新开始必须清掉，否则一直挂在顶部
           subCards: [],
-          showDeepDraft: false, deepDraft: '', deepDraftVersion: 0, deepDraftEditing: false, deepDraftEdit: ''
+          showDeepDraft: false, deepDraft: '', deepDraftVersion: 0
         });
         // DF-121：卡集是页面实例上的内存，不在 data 里；一起清，避免下次渲染又被回填
         self._skillCards = null;
@@ -4727,9 +4692,7 @@ Page({
       showSessionLog: false,
       showDeepDraft: false,
       deepDraft: '',
-      deepDraftVersion: 0,
-      deepDraftEditing: false,
-      deepDraftEdit: ''
+      deepDraftVersion: 0
     });
     wx.showToast({ title: '已退出', icon: 'none' });
   },

@@ -28,21 +28,10 @@
     <view class="confirm-dock" wx:if="{{topOpen && (showDeepDraft || subCards.length > 0)}}">
       <view class="deep-draft-bar" wx:if="{{showDeepDraft}}">
         <text class="ddb-label">当前问题</text>
-        <!-- DF-124：草稿恢复可编辑——点「修改」就地改，保存后写回草稿并升版本号 -->
-        <textarea wx:if="{{deepDraftEditing}}" class="ddb-edit" value="{{deepDraftEdit}}"
-                  bindinput="onDeepDraftInput" auto-height maxlength="1000"
-                  cursor-spacing="20" show-confirm-bar="{{false}}" placeholder="修改问题内容"></textarea>
-        <view class="ddb-text" wx:else>{{deepDraft}}</view>
+        <view class="ddb-text">{{deepDraft}}</view>
         <view class="ddb-actions">
-          <block wx:if="{{deepDraftEditing}}">
-            <view class="ddb-btn ddb-abandon" hover-class="press-zone" catchtap="onDeepDraftEditCancel">取消</view>
-            <view class="ddb-btn ddb-submit" hover-class="press-zone" catchtap="onDeepDraftSave">保存</view>
-          </block>
-          <block wx:else>
-            <view class="ddb-btn ddb-edit" hover-class="press-zone" catchtap="onDeepDraftEdit">修改</view>
-            <view class="ddb-btn ddb-abandon" hover-class="press-zone" catchtap="onDeepDraftAbandon">放弃</view>
-            <view class="ddb-btn ddb-submit" hover-class="press-zone" catchtap="onDeepDraftSubmit">确认咨询</view>
-          </block>
+          <view class="ddb-btn ddb-abandon" hover-class="press-zone" catchtap="onDeepDraftAbandon">放弃</view>
+          <view class="ddb-btn ddb-submit" hover-class="press-zone" catchtap="onDeepDraftSubmit">确认咨询</view>
         </view>
       </view>
 
