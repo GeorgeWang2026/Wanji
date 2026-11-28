@@ -246,6 +246,7 @@ function FreeTalk(opts) {
   // 交付链编号：本轮编号 + 段序号。只做结构校验（序号），不比对文本内容，
   // 避免误杀模型刻意原样重复的一整句。
   this._replySeq = 0;           // 轮次号（assistant.start / 开场问候 = 新一轮）
+  this._turnWho = '';           // DF-139：本轮回复的署名（hub 中转下发的 who）
   this._segSeq = 0;             // 本轮已交付段号（唯一分配器，只在本轮内 +1）
   this._segCount = 0;           // 本轮实际交付段数（日志汇总用）
   this._segChars = 0;           // 本轮实际交付总字数
@@ -479,6 +480,8 @@ FreeTalk.prototype.start = function () {
         self._replyDelta = 0;
         self._sawDelta = false;
         self._resetAiShown();      // 字幕从这一轮第一句重新逐句出现
+        // DF-139：hub 中转下发 who（发送人昵称），先记下来，这一轮的 AI 行与播报角标都用它
+        self._turnWho = String((extra && (extra.who || extra.front || extra.served_by)) || '');
         self._logAiStart();
         // 一收到 assistant.start 就明确告诉用户「还在生成、没有声音」，别以为轮到自己
         self._syncTurnState('回复开始');
@@ -2214,10 +2217,13 @@ FreeTalk.prototype._logAiStart = function () {
   var cur = this._curId ? this._findLog(this._curId) : null;
   if (cur && !cur.ai && !cur.aiFinal) {
     this._aiId = cur.id;
+    // DF-139：hub 中转会带 who（发送人昵称），这一轮 AI 行按它署名
+    if (this._turnWho) cur.who = this._turnWho;
     this._flushLog();
     return cur;
   }
   item = this._newExchange();
+  if (this._turnWho) item.who = this._turnWho;
   this._aiId = item.id;
   this._flushLog();
   return item;
