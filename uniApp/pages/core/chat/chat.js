@@ -2789,6 +2789,10 @@ Page({
           if (self._ft._channel) self._ft._channel.sessionId = sid;
         }
         self.setData({ agentSessionId: sid });
+        // DF-126：换会话即换代次——上一轮还没回来的 /chat 响应不许再往新会话里落卡
+        self._turnEpoch = (self._turnEpoch || 0) + 1;
+        self._skillCards = null;
+        self.setData({ subCards: [] });
         self.loadSessionMessages(sid);
       })
       .catch(function (err) {
@@ -3689,6 +3693,9 @@ Page({
     // 先确定本轮用哪几套盘（已关联优先，否则按此刻自动起盘）
     var bundle = this.buildBundle();
     this.syncChips();
+    // DF-126：记下本轮代次。重新开始会 +1，旧代次的回复回来后不再落卡（否则上一轮的
+    //        「查看深度解读」三张卡会在新会话里被迟到的响应画回来）。
+    var turnEpoch = this._turnEpoch || 0;
 
     // DF-77：首次提问与追问均需确认扣费（每次 1 积分）
     var ok = await this.confirmCost(text, bundle);
@@ -3815,7 +3822,12 @@ Page({
       if (res.msg_id) this.chatMsgId = res.msg_id;
 
       // 后端已自动完成排盘并回传 analysis_ids + 飞书报告 → 立即渲染技能信息卡片（查看深度解读入口）
-      this._syncSubCards(res.analysis_ids, res.feishu_doc_url);
+      // DF-126：代次已变（中途点过「重新开始」）→ 旧一轮的卡不落，避免污染新会话
+      if ((this._turnEpoch || 0) !== turnEpoch) {
+        console.log('[chat] 旧代次 /chat 回复，技能卡丢弃 | 起于', turnEpoch, '| 现在', this._turnEpoch || 0);
+      } else {
+        this._syncSubCards(res.analysis_ids, res.feishu_doc_url);
+      }
 
       this._stopThinking();
       this.setData({ typing: false });
