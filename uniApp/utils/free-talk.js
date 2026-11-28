@@ -59,6 +59,11 @@ var ECHO_CHOP_MIN = 5;
 var MIN_VOICE_CHARS = 2;
 // DF-118：识别区直接累积，满 1000 字就整段立即发出，不再等 1.2 秒收口，也不分块暂存
 var CUT_CHARS = 1000;
+// DF-132：插件 VAD 常在 150~300ms 的换气处就收尾，切出来的短段先别急着发，
+// 给下一段 3 秒接上来凑成一句；长段仍按 1.2 秒沉默收口，不让每条回复整体变慢。
+var DRAFT_HOLD_MS = 1200;
+var DRAFT_HOLD_SHORT_MS = 3000;
+var SHORT_SEG_CHARS = 12;
 // 字幕/播报合并：短句先攒着，与下一句一起出声，避免字幕一条条跳
 var SAY_MIN = 18;             // 单段最短长度（达到才交付播报）
 var SAY_MAX = 60;             // 单段最长长度（超过必须切）
@@ -1690,7 +1695,8 @@ FreeTalk.prototype._resetSpeech = function () {
 };
 
 /** DF-114：一段话先攒着——连续定稿（中间只是换气）先不进通道，
- *  1.2 秒内没有新内容才拼成一整段正式发出；识别区一直显示攒起来的全文。 */
+ *  沉默一段时间没有新内容才拼成一整段正式发出；识别区一直显示攒起来的全文。
+ *  DF-132：短段等 3 秒（等下一段接上凑成一句），长段等 1.2 秒。 */
 FreeTalk.prototype._sendUser = function (text) {
   if (!this._active || !this._channel) return;
   var t = String(text || '').trim();
@@ -1710,11 +1716,19 @@ FreeTalk.prototype._sendUser = function (text) {
   this._logUser(t, true);
   this._emitDraftLen(0);
   if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
+  // DF-132：刚定稿的这段很短（典型是插件在换气处切开的半句）→ 多等 3 秒看下一段接不接上来；
+  // 长段、或已经攒了较长内容时，仍按 1.2 秒沉默收口，避免整体变慢。
+  var hold = DRAFT_HOLD_MS;
+  if (String(t).length <= SHORT_SEG_CHARS && String(this._draftBuf || '').length <= SHORT_SEG_CHARS * 4) {
+    hold = DRAFT_HOLD_SHORT_MS;
+  }
+  console.log('[ft-diag] 沉默收口计时 | hold =', hold + 'ms', '| 本段 len =', String(t).length,
+    '| 已攒 =', String(this._draftBuf || '').length);
   var self = this;
   this._draftTimer = setTimeout(function () {
     self._draftTimer = null;
     self._flushDraft('沉默收口');
-  }, 1200);
+  }, hold);
 };
 
 /** DF-114：说话中挂起「沉默收口」计时——人在继续说，就不该到点发；
