@@ -751,14 +751,14 @@ Page({
           ftUserText: fp.ftUserText,
           ftTextLong: fp.ftTextLong,
           ftScrollTop: fp.ftScrollTop,
-          // DF-163：播报角标跟着答的人走，默认玄机子
-          ttsLabel: self._whoOf(top && (top.served_by || top.from))
+          // DF-163：播报角标跟着答的人走；DF-138：优先 front（用户看到的接待身份）
+          ttsLabel: self._whoOf(top && (top.front || top.served_by || top.from))
         });
         // D-02：对讲态把每条回复按到达顺序排进上方回复区；同一轮（同一个 exchange）只占一行，
         // 流式分段变长就把那一行的文字换掉，不往下再堆一条
         // DF-163：谁答的就署谁的名（服务端若带 served_by 就换标签，没带默认玄机子）
         if ((self.data.pttMode || self.data.freeTalk) && top && top.ai) {
-          self._pttPushReply(top.ai, top.id, 'ai', top.served_by || top.from || '');
+          self._pttPushReply(top.ai, top.id, 'ai', top.front || top.served_by || top.from || '');
         }
         // DF-163：自由对话也留痕——本轮自己说的那句先落一行，回答再落一行，翻得回去
         // DF-116：只认定稿（userFinal）的轮次。识别中途每变长一次都当成一轮，
@@ -1454,6 +1454,10 @@ Page({
           return {
             role: m.role,                 // 'user' | 'assistant'
             content: m.content || '',
+            // DF-138：历史消息也署真名（以前一律回落玄机子）
+            who: m.role === 'assistant'
+              ? self._whoOf(m.front || m.served_by || m.agent || m.from)
+              : '',
             timeText: fmtSlTime(m.created_at),
             seq: m.seq,
             _i: i                         // 稳定渲染 key（seq 可能缺省）
@@ -3931,12 +3935,20 @@ Page({
 
       this._stopThinking();
       this.setData({ typing: false });
+      // DF-138：署名优先用 front（服务端约定：front=用户看到的接待身份，served_by=实际执行者，供审计）
+      var who = this._whoOf(res.front || res.served_by || res.agent || res.from);
+      if (who === '玄机子' && (res.front || res.served_by || res.agent || res.from)) {
+        console.log('[chat] 署名没认出来 | front =', res.front, '| served_by =', res.served_by,
+          '| agent =', res.agent, '| from =', res.from);
+      } else if (who === '玄机子') {
+        console.log('[chat] 回复未带身份字段 | keys =', Object.keys(res || {}).join(','));
+      }
       var id = this.pushMsg('assistant', res.reply, {
         msgId: res.msg_id || '',
         qid: this.questionId || this.rootQuestionId || '',  // FB-51：归属键 = 本轮 question_id
-        who: this._whoOf(res.served_by)   // DF-163：谁答的就署谁的名，默认玄机子
+        who: who
       });
-      this.setData({ ttsLabel: this._whoOf(res.served_by) });   // DF-163：字幕角标同步
+      this.setData({ ttsLabel: who });   // DF-163：字幕角标同步
       this.updateScroll();
 
       // 4) 自动播报（默认开启；长按音量图标关闭后不再自动播）
@@ -4012,12 +4024,14 @@ Page({
       }
       this._stopThinking();
       this.setData({ typing: false });
+      // DF-138：同主链路——优先 front，其次 served_by / agent / from
+      var whoFree = this._whoOf(res.front || res.served_by || res.agent || res.from);
       var id = this.pushMsg('assistant', res.reply, {
         msgId: res.msg_id || '',
         qid: this.freeQuestionId || '',   // FB-51：免费路径归属键（DF-72 提供 freeQuestionId）
-        who: this._whoOf(res.served_by)   // DF-163：谁答的就署谁的名，默认玄机子
+        who: whoFree
       });
-      this.setData({ ttsLabel: this._whoOf(res.served_by) });   // DF-163：字幕角标同步
+      this.setData({ ttsLabel: whoFree });   // DF-163：字幕角标同步
       this.updateScroll();
       if (this.data.ttsOn) {
         var item = this.findMsg(id);
