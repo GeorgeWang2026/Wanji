@@ -128,7 +128,12 @@ AgentChannel.prototype._fetchTicket = function () {
       throw e1;
     }
     var data = body.data || body;
-    if (!data || !data.ticket || !data.ws_url) throw new Error('换票响应缺少字段');
+    if (!data || !data.ticket || !data.ws_url) {
+      /* DF-128：服务端出错时回的是 {detail} / {msg}（例如 502「智能体服务暂不可用」），
+         以前一律盖成「换票响应缺少字段」，看不出真正原因，这里如实透出。 */
+      var why = (body && (body.detail || body.msg)) || (data && (data.detail || data.msg)) || '';
+      throw new Error(why ? ('语音通道不可用：' + why) : '换票响应缺少字段（服务端未返回 ticket/ws_url）');
+    }
     self._ticketScenario = String(data.scenario || '');
     console.log('[agent-ws] ws-ticket | 请求档位 =', self.scenario || 'auto(默认)',
       '| 回显档位 =', self._ticketScenario || '-');
