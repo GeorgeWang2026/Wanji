@@ -1481,13 +1481,16 @@ Page({
             var ri = tags.indexOf('relay');
             if (ri >= 0 && tags[ri + 1]) relayWho = tags[ri + 1];
           }
+          // DF-142：与实时通道（free-talk.js DF-139）同口径——hub 把发送人放在 extra.who 时也要认
+          var ex = m.extra || {};
+          var extraWho = ex.who || ex.front || ex.served_by || '';
           return {
             role: m.role,                 // 'user' | 'assistant'
             content: m.content || '',
             // DF-138：历史消息也署真名（以前一律回落玄机子）
             who: m.role === 'user'
               ? '我'
-              : self._whoOf(m.who || m.front || m.served_by || m.agent || m.from || relayWho),
+              : self._whoOf(m.who || m.front || m.served_by || m.agent || m.from || extraWho || relayWho),
             sid: sidShort,
             timeText: fmtClock(m.created_at),
             seq: m.seq,
