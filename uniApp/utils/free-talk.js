@@ -59,11 +59,12 @@ var ECHO_CHOP_MIN = 5;
 var MIN_VOICE_CHARS = 2;
 // DF-118：识别区直接累积，满 1000 字就整段立即发出，不再等 1.2 秒收口，也不分块暂存
 var CUT_CHARS = 1000;
-// DF-132：插件 VAD 常在 150~300ms 的换气处就收尾，切出来的短段先别急着发，
-// 给下一段 3 秒接上来凑成一句；长段仍按 1.2 秒沉默收口，不让每条回复整体变慢。
-var DRAFT_HOLD_MS = 1200;
-var DRAFT_HOLD_SHORT_MS = 3000;
-var SHORT_SEG_CHARS = 12;
+// DF-133：收口不再用固定等待，改成「到点先看还在不在识别态」——
+// 还在说（最近 VOICE_ACTIVE_MS 内还有识别内容在变）就继续等，停下了就立刻发。
+// 这样停留时间由状态决定：真的说完了不必等满 1~2 秒，还在说就一直合并成大段。
+var DRAFT_CHECK_MS = 250;
+var VOICE_ACTIVE_MS = 1500;
+var DRAFT_MAX_WAIT_MS = 15000;
 // 字幕/播报合并：短句先攒着，与下一句一起出声，避免字幕一条条跳
 var SAY_MIN = 18;             // 单段最短长度（达到才交付播报）
 var SAY_MAX = 60;             // 单段最长长度（超过必须切）
@@ -782,8 +783,9 @@ FreeTalk.prototype._ensureAsr = function (opts) {
             '| 判为噪音，不上屏');
           return;
         }
-        if (self._recorderBad) {
-          // 有真实识别结果 = 录音链路已经恢复，后续静默重新允许引导
+        // DF-133：过了噪音闸门就算「还在说话」，收口检查据此决定继续合并还是立刻发
+        self._lastVoiceAt = Date.now();
+        if (self._recorderBad) {          // 有真实识别结果 = 录音链路已经恢复，后续静默重新允许引导
           self._recorderBad = false;
           console.log('[ft-diag] 录音器已恢复 | 有效 partial #' + n, '| len =', t.length);
         }
@@ -1155,7 +1157,9 @@ FreeTalk.prototype._logTurnTiming = function () {
     '| stop→final =', stopToFinal,
     '| final→送出 =', d(t.finalAt, t.sentAt) || '未送出',
     '| 送出→首delta =', d(t.sentAt, t.firstDelta) || (t.sentAt ? '本轮无 delta（整段补播）' : '未送出'),
-    '| 首delta→首播 =', noPlay ? '未起播（无 playing 回调：TTS 未出声）'
+    '| 首delta→首播 =', noPlay ? (this._continuousAsr()
+      ? '按口径静默（识别常开，播报让位给用户说话）'
+      : '未起播（无 playing 回调：TTS 未出声）')
       : (d(t.firstDelta, t.firstPlay) || '无 delta（直接首播）'),
     '| 总计 =', total,
     '| 收尾 =', stopNote,
@@ -1716,25 +1720,61 @@ FreeTalk.prototype._sendUser = function (text) {
   this._logUser(t, true);
   this._emitDraftLen(0);
   if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
-  // DF-132：刚定稿的这段很短（典型是插件在换气处切开的半句）→ 多等 3 秒看下一段接不接上来；
-  // 长段、或已经攒了较长内容时，仍按 1.2 秒沉默收口，避免整体变慢。
-  var hold = DRAFT_HOLD_MS;
-  if (String(t).length <= SHORT_SEG_CHARS && String(this._draftBuf || '').length <= SHORT_SEG_CHARS * 4) {
-    hold = DRAFT_HOLD_SHORT_MS;
-  }
-  console.log('[ft-diag] 沉默收口计时 | hold =', hold + 'ms', '| 本段 len =', String(t).length,
-    '| 已攒 =', String(this._draftBuf || '').length);
-  var self = this;
-  this._draftTimer = setTimeout(function () {
-    self._draftTimer = null;
-    self._flushDraft('沉默收口');
-  }, hold);
+  // DF-133：先看状态再决定等多久——还在识别就合并，停下了立刻发
+  this._armFlushCheck();
 };
 
-/** DF-114：说话中挂起「沉默收口」计时——人在继续说，就不该到点发；
- *  等这句定稿（_sendUser）再重新计 1.2 秒。 */
-FreeTalk.prototype._holdDraft = function () {
+/** DF-133：到点先查一次「还在不在识别态」。
+ *  还在说 → 每 250ms 复查一次，一直等到停下来（最多 15 秒兜底）；
+ *  已经停下 → 立刻把攒好的整段发出去，不再干等固定秒数。 */
+FreeTalk.prototype._armFlushCheck = function () {
+  var self = this;
   if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
+  var waitStart = Date.now();
+  var tickN = 0;
+  var tick = function () {
+    self._draftTimer = null;
+    if (!self._active) return;
+    if (!String(self._draftBuf || '').trim()) return;
+    var waited = Date.now() - waitStart;
+    var active = self._voiceActive();
+    if (active && waited < DRAFT_MAX_WAIT_MS) {
+      tickN++;
+      // 还在说：每两秒打一条，别刷屏
+      if (tickN % 8 === 1) {
+        console.log('[ft-diag] 收口检查 | 还在识别，继续合并 | 已等 =', waited + 'ms',
+          '| 距上条识别 =', (Date.now() - (self._lastVoiceAt || 0)) + 'ms',
+          '| 已攒 =', String(self._draftBuf || '').length);
+      }
+      self._draftTimer = setTimeout(tick, DRAFT_CHECK_MS);
+      return;
+    }
+    console.log('[ft-diag] 收口检查 | 已停顿，立即发出 | 已等 =', waited + 'ms',
+      '| 距上条识别 =', (Date.now() - (self._lastVoiceAt || 0)) + 'ms',
+      '| 已攒 =', String(self._draftBuf || '').length);
+    self._flushDraft('沉默收口');
+  };
+  this._draftTimer = setTimeout(tick, DRAFT_CHECK_MS);
+};
+
+/** DF-133：还在识别态 = 最近 VOICE_ACTIVE_MS 内还有识别内容在变。
+ *  插件出字间隔实测 1.0~1.1 秒（偶尔 2 秒），阈值取 1.5 秒才不会把半句切掉。 */
+FreeTalk.prototype._voiceActive = function () {
+  var last = Number(this._lastVoiceAt) || 0;
+  return !!last && (Date.now() - last) < VOICE_ACTIVE_MS;
+};
+
+/** DF-134：自由对话是「识别常开」——这种模式下播报整体让位给用户说话，
+ *  没起播是口径不是故障，日志里要这么写，免得以后误判成 TTS 坏了。 */
+FreeTalk.prototype._continuousAsr = function () {
+  return !!this._active;
+};
+
+/** DF-114：说话中挂起「沉默收口」计时——人在继续说，就不该到点发。
+ *  DF-133：现在只记「最近一次识别内容变化时刻」，由收口检查自己判断要不要继续等，
+ *  所以不再掐掉检查计时器（掐掉会让合并链断在中间）。 */
+FreeTalk.prototype._holdDraft = function () {
+  this._lastVoiceAt = Date.now();
 };
 
 /** DF-115：把「已攒 + 正在说」的总字数报给页面（只显示在框外，不进识别区） */
@@ -2324,6 +2364,7 @@ FreeTalk.prototype.stop = function () {
   this._active = false;
   if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
   this._draftBuf = '';
+  this._lastVoiceAt = 0;   // DF-133：收口检查的「还在说」标记一并复位
   if (this._ttsOff) { this._ttsOff(); this._ttsOff = null; }
   try { asr.stopContinuous(); } catch (e) { /* 忽略 */ }
   try { tts.stop(true); } catch (e) { /* 忽略 */ }
