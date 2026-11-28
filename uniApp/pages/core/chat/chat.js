@@ -1473,13 +1473,21 @@ Page({
         // DF-140：每条记录带「时间 · 会话号 · 发送人」；会话号取会话 id 末 6 位（同一天同一会话固定）
         var sidShort = String(d.session_id || sidStr || '').slice(-6) || '—';
         var msgs = (d.messages || []).map(function (m) {
+          // DF-141：历史记录里只有 relay 回话带署名字段——hub 落库时把发送人写进 tags
+          // （["relay","刘邦"]）；who/front 等字段没有时才回落它，别一律认成玄机子
+          var tags = m.tags;
+          var relayWho = '';
+          if (Object.prototype.toString.call(tags) === '[object Array]') {
+            var ri = tags.indexOf('relay');
+            if (ri >= 0 && tags[ri + 1]) relayWho = tags[ri + 1];
+          }
           return {
             role: m.role,                 // 'user' | 'assistant'
             content: m.content || '',
             // DF-138：历史消息也署真名（以前一律回落玄机子）
             who: m.role === 'user'
               ? '我'
-              : self._whoOf(m.who || m.front || m.served_by || m.agent || m.from),
+              : self._whoOf(m.who || m.front || m.served_by || m.agent || m.from || relayWho),
             sid: sidShort,
             timeText: fmtClock(m.created_at),
             seq: m.seq,
@@ -1514,10 +1522,10 @@ Page({
       });
   },
 
-  /** DF-140：点日期标签，跳到那天（翻页游标随之重置） */
+  /** DF-141：点日期标签就重新查——同一天也刷新，保证 hub 新记录可见 */
   onSessionDayTap: function (e) {
     var day = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.date) || '';
-    if (!day || day === this.data.sessionDate || this.data.sessionLogLoading) return;
+    if (!day || this.data.sessionLogLoading) return;
     this.loadSessionMessages(this.agentSessionId, { date: day });
   },
 
@@ -1541,8 +1549,11 @@ Page({
     }
     this.setData({ showSessionLog: true, inputOpen: false });
     this._stopIdleHint();
-    if (!this.data.sessionLog.length && this.agentSessionId) {
-      this.loadSessionMessages(this.agentSessionId);
+    // DF-141：每次打开都重新拉一次，不拿上次的缓存顶着（hub 那边可能刚有新记录）
+    if (this.agentSessionId) {
+      this.loadSessionMessages(this.agentSessionId, { date: this.data.sessionDate });
+    } else {
+      this.ensureAgentSession();
     }
   },
 
