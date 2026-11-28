@@ -54,6 +54,8 @@ var RESUME_ECHO_MS = 800;     // 恢复收音后的从严回声窗（扬声器�
 var ASR_PAUSE_MAX_MS = 15000; // 暂停上限：超过且音频已空闲则强制恢复，避免麦克风被永久关掉
 // 静默噪音闸门：插件在完全没人说话时也会回 1–2 个字（幻听/环境音）。
 // 中文最短的完整口语（「好的」「不是」）是 2 个字，1 个字几乎都不是有效输入，故取 2。
+// DF-123：片段剪除参数——小于这个字数不剪（避免把常用词剪碎），最多剪 4 轮
+var ECHO_CHOP_MIN = 5;
 var MIN_VOICE_CHARS = 2;
 // DF-118：识别区直接累积，满 1000 字就整段立即发出，不再等 1.2 秒收口，也不分块暂存
 var CUT_CHARS = 1000;
@@ -752,9 +754,18 @@ FreeTalk.prototype._ensureAsr = function (opts) {
         if (!t) return;
         t = self._applyCut(t);   // DF-112：红叉清掉的那段不再吐回来
         if (!t) return;
+        // DF-123：播报 / 尾窗内先按片段剪掉喇叭回录，剪完不足两字直接丢
+        if (self._speaking() || Date.now() < self._postEchoUntil) {
+          var chopped = self._chopEcho(t, true);
+          if (chopped !== norm(t) && norm(t) !== chopped) {
+            console.log('[ft-echo] 片段剪除 | 原 =', t, '| 剩 =', chopped);
+          }
+          t = chopped;
+          if (norm(t).length < MIN_VOICE_CHARS) return;
+        }
         var n = self._diagPartial = (self._diagPartial || 0) + 1;
         var show = n <= 3 || n % 10 === 0;
-        // 主防线：播报期间录音已暂停，这期间到达的任何结果都是扬声器回录（或暂停失败），直接丢弃
+        // 兜底：万一真走了暂停分支（播报卡死兜底 / 恢复瞬间），这期间的结果一律丢
         if (self._asrPaused) {
           if (show) console.log('[ft-diag] partial#' + n, '| len =', t.length, '| 播报暂停期丢弃');
           return;
@@ -926,6 +937,19 @@ FreeTalk.prototype._onAsrFinal = function (text, meta) {
   this._segStartAt = 0;
   var segDuringSpeech = !!segStartedAt && segStartedAt <= this._lastSpeechEndAt;
   var echoSuspect = this._speaking() || now < this._postEchoUntil || segDuringSpeech;
+  // DF-123：先按片段剪掉已播内容（含播报期间那种被识别得支离破碎的回录），剪完不足两字整条丢
+  if (echoSuspect) {
+    var choppedF = this._chopEcho(t, true);
+    if (choppedF !== norm(t) && norm(t) !== choppedF) {
+      console.log('[ft-echo] 片段剪除（final）| 原 =', t, '| 剩 =', choppedF);
+    }
+    t = choppedF;
+    if (norm(t).length < MIN_VOICE_CHARS) {
+      console.log('[ft-echo] 剪完为空 → 丢弃（final）');
+      this._dropInterim();
+      return;
+    }
+  }
   // 判据顺序：① 精确匹配（已播文本表，确定性）→ ② 段锁（同段内不重复判）→ ③ 相似度兜底。
   // 命中精确匹配时连「不上屏、不发送、不计静默」一起生效，所以放在静默计时之前。
   var lock = this._segLock;
@@ -992,28 +1016,21 @@ FreeTalk.prototype._speaking = function () {
   return tts.isPlaying() || Date.now() < this._tailUntil;
 };
 
-/* ---------------- 播报期间关掉识别（DF-120 起） ---------------- */
+/* ---------------- 播报期间保持收音（DF-123：随时可插话） ---------------- */
 
 /**
- * DF-120：播报期间直接暂停识别，播完再开。
- * 缘起：DF-110 曾尝试「麦一直开、靠文本相似度判回录」，真机上喇叭声被识别成别的字，
- * 相似度判不出来，于是回录跟着用户的话一起发出去。插件不给音频波形，没有 AEC 可做，
- * 只能硬关。代价：播报这几秒里用户插话听不见（本轮已确认接受这个取舍）。
+ * DF-123：主公选定「要随时插话，接受回录」，所以播报期不再关麦。
+ * 回录不再靠整句相似度（真机证明漏网），改成 _chopEcho 按字符片段从已播文本里剪：
+ * 一段话里既有喇叭回录又有用户新内容时，回录部分被剪掉，只留用户说的。
  */
 FreeTalk.prototype._pauseAsr = function (reason) {
   if (!this._active) return;
   this._setCountdown(-1);
   this._clearSilence();
-  if (this._asrPaused) return;
-  // DF-120：播报期间真正关掉识别。插件只给识别结果、不给波形，靠文本相似度判不干净
-  // （喇叭声被识别成别的字就漏网），所以只能硬关；代价是播报这几秒里插话听不见。
-  this._asrPaused = true;
-  this._pauseGuardHits = 0;
-  var ok = false;
-  try { ok = asr.pauseContinuous(reason || '播报暂停'); } catch (e) { ok = false; }
-  this._armPauseGuard();
-  console.log('[ft] 播报暂停收音 | reason =', reason || '-', '| 插件已停 =', ok ? 'yes' : 'no',
-    '| +' + (Date.now() - this._t0) + 'ms');
+  // DF-123：主公改口径——要随时插话，接受回录，靠片段剪除清理。
+  // 所以这里不再关麦，只做「播报期不显示倒计时」。
+  console.log('[ft] 播报期保持收音 | reason =', reason || '-',
+    '| 回录由片段剪除处理 | +' + (Date.now() - this._t0) + 'ms');
 };
 
 /** 恢复收音：只有播报队列彻底空闲（无 playing、无待播段）且回复已收完才叫用 */
@@ -1519,6 +1536,37 @@ FreeTalk.prototype._rememberSpoken = function (seg) {
   // 同步累积播报全文：整轮回复被 ASR 合成一条长 final 时，用它算覆盖率
   this._spokenText = (this._spokenText + n).slice(-SPOKEN_TEXT_MAX);
   this._spokenGrams = gramSet(this._spokenText);
+};
+
+/**
+ * DF-123：片段剪除——把识别文本里跟已播内容重合的连续片段剪掉，剩下的才算用户新内容。
+ * 与 _echoCheck 的区别：那个按整句判「是 / 不是」回声，混着说就漏；这个按片段剪，
+ * 一句里喇叭声和用户的话搅在一起也能拆开。片段下限 ECHO_CHOP_MIN 字，最多剪 4 轮。
+ */
+FreeTalk.prototype._chopEcho = function (text, strict) {
+  var n = norm(text);
+  if (!strict || n.length < ECHO_CHOP_MIN) return n;
+  var segs = (this._spoken || []).slice(-8);
+  if (!segs.length) return n;
+  var out = n;
+  for (var r = 0; r < 4; r++) {
+    var removed = false;
+    for (var s = 0; s < segs.length && !removed; s++) {
+      var seg = segs[s];
+      var maxLen = Math.min(seg.length, out.length, 40);
+      for (var len = maxLen; len >= ECHO_CHOP_MIN && !removed; len--) {
+        for (var i = 0; i + len <= out.length; i++) {
+          if (seg.indexOf(out.substr(i, len)) >= 0) {
+            out = out.slice(0, i) + out.slice(i + len);
+            removed = true;
+            break;
+          }
+        }
+      }
+    }
+    if (!removed) break;
+  }
+  return out;
 };
 
 /* ---------------- 回录判定：精确匹配为主，相似度兜底 ----------------
