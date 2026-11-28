@@ -347,6 +347,8 @@ FreeTalk.prototype.start = function () {
     if (state === 'start') {
       // 播报一开始就停掉收音：不再依赖回声判据去猜「这句是不是自己说的」。
       // 代价：播报期间用户插话不会被识别（本轮已确认接受）。
+      // 问候语是预录，不算回复：不暂停，用户开口仍按插话截断。
+      if (self._preRoll) return;
       self._pauseAsr('播报开始');
       return;
     }
@@ -990,20 +992,28 @@ FreeTalk.prototype._speaking = function () {
   return tts.isPlaying() || Date.now() < this._tailUntil;
 };
 
-/* ---------------- 播报期间（DF-110 起）不再停收音 ---------------- */
+/* ---------------- 播报期间关掉识别（DF-120 起） ---------------- */
 
 /**
- * DF-110：播报期间保持麦克风开着。
- * 回录用「已播文本表 + 相似度」判掉（_echoCheck 本来就一直在跑），
- * 这样用户随时开口都能立刻被采到，而不是等播报完再开麦。
- * 只撤掉倒计时，不碰识别、不丢半句。
+ * DF-120：播报期间直接暂停识别，播完再开。
+ * 缘起：DF-110 曾尝试「麦一直开、靠文本相似度判回录」，真机上喇叭声被识别成别的字，
+ * 相似度判不出来，于是回录跟着用户的话一起发出去。插件不给音频波形，没有 AEC 可做，
+ * 只能硬关。代价：播报这几秒里用户插话听不见（本轮已确认接受这个取舍）。
  */
 FreeTalk.prototype._pauseAsr = function (reason) {
   if (!this._active) return;
   this._setCountdown(-1);
   this._clearSilence();
-  console.log('[ft] 播报期保持收音 | reason =', reason || '-',
-    '| 回录由已播文本表判定 | +' + (Date.now() - this._t0) + 'ms');
+  if (this._asrPaused) return;
+  // DF-120：播报期间真正关掉识别。插件只给识别结果、不给波形，靠文本相似度判不干净
+  // （喇叭声被识别成别的字就漏网），所以只能硬关；代价是播报这几秒里插话听不见。
+  this._asrPaused = true;
+  this._pauseGuardHits = 0;
+  var ok = false;
+  try { ok = asr.pauseContinuous(reason || '播报暂停'); } catch (e) { ok = false; }
+  this._armPauseGuard();
+  console.log('[ft] 播报暂停收音 | reason =', reason || '-', '| 插件已停 =', ok ? 'yes' : 'no',
+    '| +' + (Date.now() - this._t0) + 'ms');
 };
 
 /** 恢复收音：只有播报队列彻底空闲（无 playing、无待播段）且回复已收完才叫用 */

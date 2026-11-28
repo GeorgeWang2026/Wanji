@@ -2819,8 +2819,14 @@ Page({
           sessionLog: [],        // DF-104：清空旧会话记录，等新 session 重新拉取
           // D-02：两套皮肤共用的问答记录，只在这里（重新开始）清
           pttReplies: [], pttDraft: '', pttSentText: '', pttCountdown: 0, pttHint: '',
+          // DF-121：三张「深度解读已生成」卡跟着上一轮，重新开始必须清掉，否则一直挂在顶部
+          subCards: [],
           showDeepDraft: false, deepDraft: '', deepDraftVersion: 0
         });
+        // DF-121：卡集是页面实例上的内存，不在 data 里；一起清，避免下次渲染又被回填
+        self._skillCards = null;
+        self.autoMetas = [];
+        self.threadTypes = [];
         self._ftLogTurn = '';
         self._pttSeq = 0;
         tts.stop(true);

@@ -25,7 +25,7 @@
 
     <!-- DF-105：问题确认区（问题草稿＋技能信息卡片）常驻置顶。
          自由对话与对讲共用这一处、同一个位置，不再各画一份（对讲以前挂在底部文字区上）。 -->
-    <view class="confirm-dock" wx:if="{{showDeepDraft || subCards.length > 0}}">
+    <view class="confirm-dock" wx:if="{{topOpen && (showDeepDraft || subCards.length > 0)}}">
       <view class="deep-draft-bar" wx:if="{{showDeepDraft}}">
         <text class="ddb-label">当前问题</text>
         <view class="ddb-text">{{deepDraft}}</view>
