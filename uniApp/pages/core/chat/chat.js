@@ -1534,12 +1534,56 @@ Page({
     this.startFlow(draft);
   },
 
-  /** 录音文字区——点 ✕ 清空：撤掉倒计时并清空当前转写，不再到点发出 */
+  /** 录音文字区——点 ✕ 清空：撤掉倒计时并清空当前转写，不再到点发出。
+   *  DF-135：对讲态也要能清（以前 cancelUser 在非 active 时直接返回，点了没反应）。 */
   onRecUserClear: function () {
+    var ok = false;
     if (this._ft) {
-      try { this._ft.cancelUser(); } catch (e) { /* 忽略 */ }
+      try { ok = this._ft.cancelUser(); } catch (e) { /* 忽略 */ }
     }
-    this.setData({ ftUserText: '', ftCountdown: '', ftCharCount: 0 });
+    var patch = { ftUserText: '', ftCountdown: '', ftCharCount: 0 };
+    if (this.data.pttMode || this.data.recording) {
+      // DF-135：对讲的识别在页面 onPartial 里，得单独记一段「已清掉」，否则下一包 partial 又写回来
+      this._pttCut = String(this.data.ftUserText || '').replace(/[，,。.、！？!?；;：:…—\s]/g, '');
+      this._pttCutUntil = Date.now() + 8000;
+      patch.pttDraft = '';
+      patch.pttCountdown = 0;
+      patch.pttHint = '';
+      patch.input = '';
+    }
+    this.setData(patch);
+    console.log('[ft] 点红叉清空输入 | free-talk =', ok ? 'ok' : '未激活（界面照样清）',
+      '| 模式 =', this.data.pttMode ? '对讲' : '自由对话',
+      '| 对讲清掉 =', String(this._pttCut || '').length, '字');
+  },
+
+  /** DF-135：对讲 onPartial 的过滤器——把点叉清掉的那段剥掉；插件改写数值对不上时按片段剪，8 秒后作废 */
+  _filterPttCut: function (text) {
+    var raw = String(text || '');
+    var p = String(this._pttCut || '');
+    if (!p) return raw;
+    if (Date.now() > (this._pttCutUntil || 0)) { this._pttCut = ''; return raw; }
+    var n = raw.replace(/[，,。.、！？!?；;：:…—\s]/g, '');
+    if (n.indexOf(p) === 0) return n.slice(p.length);
+    if (p.indexOf(n) === 0) return '';
+    var out = n;
+    for (var r = 0; r < 4; r++) {
+      var removed = false;
+      var maxLen = Math.min(p.length, out.length, 40);
+      for (var len = maxLen; len >= 5 && !removed; len--) {
+        for (var i = 0; i + len <= out.length; i++) {
+          if (p.indexOf(out.substr(i, len)) >= 0) {
+            out = out.slice(0, i) + out.slice(i + len);
+            removed = true;
+            break;
+          }
+        }
+      }
+      if (!removed) break;
+    }
+    if (out !== n) return out;
+    this._pttCut = '';
+    return raw;
   },
 
   /** AI 回复播报区——点播报文字：正式解读打断 → 自由对话打断 → 最小态展开 */
@@ -4233,13 +4277,15 @@ Page({
           self._pttVoiceAt = Date.now();
           if (self.data.pttMode && self.data.pttHint) self.setData({ pttHint: '' });
         }
-        var fp2 = self._ftTextPatch(text || '');
+        // DF-135：对讲的识别是页面自己的 onPartial（不走 free-talk），点叉清掉的那段要在这里剥掉
+        var shown = self._filterPttCut(text || '');
+        var fp2 = self._ftTextPatch(shown);
         self.setData({
-          input: text,
+          input: shown,
           ftUserText: fp2.ftUserText,
           ftTextLong: fp2.ftTextLong,
           ftScrollTop: fp2.ftScrollTop,
-          canClear: (text || '').trim().length > 0,
+          canClear: String(shown || '').trim().length > 0,
         });
       });
       // 录音开始：面板保持收起，识别文字顶到底部免责行上，麦克风只做录音开关
@@ -4433,6 +4479,10 @@ Page({
     var prev = String(this.data.pttSentText || '').trim();
     if (prev) this._pttPushReply(prev, 'mine:' + prev.slice(0, 12), 'user');
     this._pttNoVoice = false;
+    // DF-135：进对讲＝新的一轮输入——上一轮残留（含环境噪音识别出的那段）不许带进来
+    this._pttCut = '';
+    this._pttCutUntil = 0;
+    if (this._ft) { try { this._ft.cancelUser(); } catch (e) { /* 忽略 */ } }
     this.setData({
       pttMode: true,
       pttDraft: '',
@@ -4440,6 +4490,9 @@ Page({
       pttSentText: '',
       pttSentMark: false,
       pttHint: '',
+      ftUserText: '',
+      ftCountdown: '',
+      ftCharCount: 0,
       inputOpen: false,
       topOpen: false
     });

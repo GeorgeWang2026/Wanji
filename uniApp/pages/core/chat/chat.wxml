@@ -131,9 +131,9 @@
           <view class="ft-user-row">
             <!-- DF-119：绿点改成行内前缀（跟着第一行走，不再单独占一列），文字区能吃满整宽 -->
             <view class="ft-user-text-wrap">
+              <!-- DF-135：红叉只要有字就显示（不再只在 listening 时段出现），对讲/自由对话都能点 -->
               <text class="ft-user-text" wx:if="{{ftUserText}}"><text class="ft-mic-inline blink">●</text>{{ftUserText}}<text
-                    class="ft-user-clear-inline" wx:if="{{ftPhase === 'listening'}}"
-                    catchtap="onRecUserClear">✕</text></text>
+                    class="ft-user-clear-inline" catchtap="onRecUserClear">✕</text></text>
               <text class="ft-user-idle" wx:else><text class="ft-mic-inline blink">●</text>您随时可以说话</text>
             </view>
           </view>

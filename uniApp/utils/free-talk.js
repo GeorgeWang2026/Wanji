@@ -1656,14 +1656,61 @@ FreeTalk.prototype._bargeStop = function () {
 };
 
 /** DF-112：点红叉＝真清空。ASR 的 partial 是一直累积的，光清界面它会把前面那段再吐回来；
- *  这里记住「已清掉的前缀」，后续文字把这截剥掉，只显示清空之后新说的部分。 */
+ *  这里记住「已清掉的前缀」，后续文字把这截剥掉，只显示清空之后新说的部分。
+ *  DF-135：插件会把同一段反复改写（噪音尤其明显），原来的「严格前缀」一对不上就作废，
+ *  于是刚清掉的字立刻回来了。现在分三步：忽略标点比前缀 → 还在被清那截里就吞掉 →
+ *  彻底改写时按「片段剪除」把清掉那段里的长片段剪掉，8 秒内有效。 */
+var CUT_DICT_TTL = 8000;
+
+/** 忽略标点/空白比前缀：raw 去掉标点后若以 prefix 开头，返回剥掉前缀的原文；否则 null */
+function stripPrefixLoose(raw, prefix) {
+  var i = 0, j = 0;
+  while (j < prefix.length && i < raw.length) {
+    var c = raw.charAt(i);
+    if (/[，,。.、！？!?；;：:…—\s]/.test(c)) { i++; continue; }
+    if (c === prefix.charAt(j)) { i++; j++; continue; }
+    return null;
+  }
+  if (j < prefix.length) return null;
+  return raw.slice(i).replace(/^[，,。.、！？!?\s]+/, '');
+}
+
 FreeTalk.prototype._applyCut = function (t) {
-  var p = this._cutPrefix;
+  var p = norm(this._cutPrefix || '');
   if (!p) return t;
-  if (t.indexOf(p) === 0) return t.slice(p.length).replace(/^[，,。.、\s]+/, '');
-  if (p.indexOf(t) === 0) return '';   // 还在被清掉的那一截里
-  this._cutPrefix = '';                // 已对不上：说明换段了，作废
-  return t;
+  if (Date.now() > (this._cutUntil || 0)) { this._cutPrefix = ''; return t; }  // DF-135：过期作废
+
+  var raw = String(t || '');
+  var stripped = stripPrefixLoose(raw, p);
+  if (stripped !== null) return stripped;
+  if (norm(raw).length <= p.length && p.indexOf(norm(raw)) === 0) return '';   // 还在被清掉的那一截里
+
+  // 前缀已被插件改写：把「清掉那段」里能找到的长片段从当前文字里剪掉
+  var chopped = this._chopByDict(norm(raw), p);
+  if (chopped !== norm(raw)) return chopped;
+  this._cutPrefix = '';                // 彻底对不上：说明换段了，作废
+  return raw;
+};
+
+/** DF-135：按字典剪片段——把 text 里能在 dict 中找到的连续片段（≥ECHO_CHOP_MIN）整块剪掉 */
+FreeTalk.prototype._chopByDict = function (n, dict) {
+  if (!n || !dict) return n;
+  var out = n;
+  for (var r = 0; r < 4; r++) {
+    var removed = false;
+    var maxLen = Math.min(dict.length, out.length, 40);
+    for (var len = maxLen; len >= ECHO_CHOP_MIN && !removed; len--) {
+      for (var i = 0; i + len <= out.length; i++) {
+        if (dict.indexOf(out.substr(i, len)) >= 0) {
+          out = out.slice(0, i) + out.slice(i + len);
+          removed = true;
+          break;
+        }
+      }
+    }
+    if (!removed) break;
+  }
+  return out;
 };
 
 /** 打断：停播 + 丢弃未播内容（不自动续播），随后把这句话当新输入立即发出 */
@@ -2302,6 +2349,7 @@ FreeTalk.prototype._enterTurn = function (why) {
 
 /** 小字提示：可以开始说话了（与发送倒计时共用文字区尾部小字位） */
 FreeTalk.prototype._showTurnHint = function () {
+  if (!this._active) return;   // DF-135：对讲态（free-talk 未激活）别把「您可以开始说话了」写到对讲界面上
   if (this._countdownOn) {
     console.log('[ft-diag] 轮到你说提示暂不显示 | 原因 = 正在倒计时');
     return;
@@ -2343,20 +2391,24 @@ FreeTalk.prototype.sendEvent = function (name, data) {
   return this._channel ? this._channel.sendEvent(name, data) : false;
 };
 
-/** DF-104：录音文字区「点 ✕ 清空」——撤掉倒计时、清空当前转写（interim/final 都清），不再到点发出。 */
+/** DF-104：录音文字区「点 ✕ 清空」——撤掉倒计时、清空当前转写（interim/final 都清），不再到点发出。
+ *  DF-135：不再要求 free-talk 处于 active（对讲态/刚切模式时点了也要清），并且清空字典 8 秒内有效。 */
 FreeTalk.prototype.cancelUser = function () {
-  if (!this._active) return false;
   this._setCountdown(-1);    // 撤掉倒计时：不再到点自动发出
   // DF-112：真清空——记住这段已清掉的文字，后面 ASR 再吐同一段前缀时剥掉
   this._cutPrefix = String(this._uiText || '').trim();
+  this._cutUntil = Date.now() + CUT_DICT_TTL;
   // DF-115：已攒的那段一并作废，不让它到点偷偷发出去
   this._draftBuf = '';
-  this._holdDraft();
+  this._lastVoiceAt = 0;
+  if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
   this._emitDraftLen(0);
   this._clearUserLine();     // 清空当前用户行并刷新 UI（复用既有唯一清空入口）
   try { this.onCountdown(''); } catch (e) { /* 忽略 */ }
   // 清空后重新提示「可以开始说话了」，避免用户行空无一物
   this._showTurnHint();
+  console.log('[ft] 清空输入 | 清掉 =', String(this._cutPrefix).length, '字 | active =',
+    this._active ? 'yes' : 'no', '| 字典有效至 +' + CUT_DICT_TTL + 'ms');
   return true;
 };
 
