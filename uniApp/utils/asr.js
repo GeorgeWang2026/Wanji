@@ -920,8 +920,10 @@ function bindPluginManager() {
       contErrUntil = Date.now() + errWait;
       // -30001 / record manager：录音器根本没起来。真机证据：错误路径原来固定 600ms 重排 start，
       // 既绕过 CONT_START_WAIT_MS 守卫，也永远触达不了「空段 3 次才判实例损坏」，于是空转。
-      var startFail = (res && res.retcode === -30001)
-        || /record manager|record failed|record fail|录音失败|启动录音/i.test(msg);
+      // -30003（internal voice data failed）：插件连一帧音频都没拿到，本质也是「录音没起来」，
+      // 没收到 onStart 时与 -30001 同因同解——重建实例，而不是干等退避。
+      var startFail = (res && (res.retcode === -30001 || res.retcode === -30003))
+        || /record manager|record failed|record fail|录音失败|启动录音|internal voice data/i.test(msg);
       console.error('[asr-alarm]', startFail ? '录音器启动失败' : '录音错误',
         '| retcode =', (res && res.retcode),
         '| 第', contErrStreak + '/' + CONT_ERR_MAX, '次',
@@ -930,10 +932,10 @@ function bindPluginManager() {
         '| start 在途 =', wasStarting ? 'yes（插件还没回 onStart）' : 'no',
         '| 判定 =',
         errPlayback ? '音频焦点/录音器被播报占用（时序冲突）' : '录音器未就绪或被其它录音句柄占用（非用户语音问题）');
-      // -30001 且上一条 start 还在途：插件句柄没释放，光退避再 start 只会继续撞 -30001。
+      // -30001 / -30003 且上一条 start 还在途：插件句柄没释放，光退避再 start 只会继续撞同一个错。
       // 直接重建实例（丢弃旧句柄 → 重绑回调 → 延时 start），别把 6 次退避白白耗光。
       if (startFail && wasStarting && contRebuilds < CONT_REBUILD_MAX) {
-        rebuildPluginManager('启动失败且 start 在途（-30001）');
+        rebuildPluginManager('启动失败且 start 在途（' + (res && res.retcode) + '）');
         return;
       }
       if (contErrStreak >= CONT_ERR_MAX) {
