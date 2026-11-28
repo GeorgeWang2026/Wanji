@@ -187,7 +187,9 @@
 
     <!-- DF-97：光圈按网站 setGlow 口径——连接中 idle；聆听/思考/回答时旋转；脉冲圈只在聆听时 -->
     <view class="avatar-wrap {{recording ? 'is-listening' : ''}}">
-      <view class="pulse-ring {{recording || ftPhase === 'listening' ? 'active' : ''}}"></view>
+      <!-- DF-137：对讲态下 free-talk 可能仍在后台跑（通道复用），ftPhase 会一直是 listening，
+           于是脉搏圈松手后还在呼吸——对讲里这个值不算数，只看是否按着麦 -->
+      <view class="pulse-ring {{(pttMode ? recording : (recording || ftPhase === 'listening')) ? 'active' : ''}}"></view>
       <!-- DF-136：对讲态只看「是否按着麦」——松手结束对讲后光环立刻停转，不再跟着 typing/speaking 空转 -->
       <view class="avatar-ring {{(pttMode ? recording : (recording || typing || speaking || (freeTalk && ftPhase !== 'connecting' && ftPhase))) ? '' : 'idle'}}"></view>
 
