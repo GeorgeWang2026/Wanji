@@ -19,6 +19,11 @@
   position: relative;
   z-index: 30;
 }
+/* DF-131：有根问题时抬到聊天记录浮层（z-index 28→30）之上，
+   保证「您的问题」列表、新增子问题与识别区不被盖住 */
+.panel-top.above-log {
+  z-index: 34;
+}
 
 .panel-header {
   position: relative;
@@ -2835,6 +2840,15 @@
   box-shadow: 0 12rpx 40rpx rgba(0, 0, 0, .45);
 }
 .ft-replies-scroll { max-height: 40vh; }
+
+/* DF-131：有根问题（问题列表在场）时，聊天记录压到一半，约两条高度即可；
+   面板整块抬到浮层之上，识别区与「新增子问题」永远在最上层 */
+.ft-replies.compact {
+  max-height: 21vh;
+  z-index: 28;
+}
+.ft-replies.compact .ft-replies-scroll { max-height: 20vh; }
+.ft-replies.compact .ptt-reply { margin-bottom: 10rpx; padding: 14rpx 18rpx; }
 
 /* 高度跟着内容走：一两条就一小块，长了最多占 46vh 再框内滚动（不再固定 300rpx 空一大片） */
 .ptt-replies { height: auto; max-height: 46vh; }
