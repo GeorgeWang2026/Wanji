@@ -102,12 +102,18 @@ function playNext(mySeq) {
   ctx.obeyMuteSwitch = false;
   ctx.autoplay = true;
   ctx.src = url;
-  ctx.onPlay(function () { notify('playing', { text: seg }); });
+  // 回调统一先校验批次号：stop()/speak() 后 seq 已递增，被停掉的旧上下文即便
+  // 迟到派发 onPlay/onError，也不得再上报状态或续播下一段（onEnded 由 playNext 兜底）。
+  ctx.onPlay(function () {
+    if (mySeq !== seq) return;
+    notify('playing', { text: seg });
+  });
   ctx.onEnded(function () { playNext(mySeq); });
   ctx.onError(function (err) {
+    if (mySeq !== seq) return;
     console.warn('[tts] 播放失败', err);
     // 单段失败不阻塞后续片段；通知上层「这段没出声」，让字幕照常补上这一句
-    if (mySeq === seq) notify('skip', { text: seg });
+    notify('skip', { text: seg });
     playNext(mySeq);
   });
 
@@ -162,7 +168,12 @@ function enqueue(text, opts) {
   playNext(seq);
 }
 
-/** 停止播报 */
+/**
+ * 立即停播：停掉当前正在播的一段，并清空待播队列（后面的不再播）。
+ * 可重复调用（幂等）；停播后旧音频上下文的 onPlay/onEnded/onError 与段超时
+ * 全部作废（seq 已递增），不会再触发任何后续播报。
+ * @param {boolean} [silent] 传 true 时不派发 end（打断/重置场景，由调用方自行收口）
+ */
 function stop(silent) {
   seq += 1;
   queue = [];
