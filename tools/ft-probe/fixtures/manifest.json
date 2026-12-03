@@ -1,0 +1,25 @@
+{
+  "note": "本地音频夹具。harness 离线无 ASR 引擎，不解析音频内容：.wav 是真实存在的本地音频文件，transcript 为该音频在同声传译插件下的期望转写，由 harness 注入 onRecognize/onStop。",
+  "fixtures": [
+    {
+      "id": "user_question",
+      "file": "audio/user-question.wav",
+      "transcript": "帮我看看今天的运势"
+    },
+    {
+      "id": "barge_instruction",
+      "file": "audio/barge-instruction.wav",
+      "transcript": "等一下先别说了"
+    },
+    {
+      "id": "echo_of_tts",
+      "file": "audio/echo-of-tts.wav",
+      "transcript": "今晚早点儿休息明天会更好"
+    },
+    {
+      "id": "user_new",
+      "file": "audio/user-new.wav",
+      "transcript": "帮我把明天的天气说一下"
+    }
+  ]
+}
