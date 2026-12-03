@@ -73,13 +73,25 @@ function splitText(text) {
   return out.filter(function (x) { return x.trim().length > 0; });
 }
 
+/**
+ * 停掉并销毁当前音频上下文，返回「已停」Promise：
+ * 以 onStop 或下一拍兜底二者先到者为准。真机 onStop 可能延迟或不触发，
+ * 而 stop()+destroy() 是同步调用、上下文即刻拆除，故兜底一拍必 resolve，调用方不会 await 卡死。
+ */
 function destroyCtx() {
-  if (!ctx) return;
-  try {
-    ctx.stop();
-    ctx.destroy();
-  } catch (e) { /* 忽略 */ }
+  if (!ctx) return Promise.resolve();
+  var c = ctx;
   ctx = null;
+  return new Promise(function (resolve) {
+    var done = false;
+    function finish() { if (done) return; done = true; resolve(); }
+    try { if (typeof c.onStop === 'function') c.onStop(finish); } catch (e) { /* 忽略 */ }
+    try {
+      c.stop();
+      c.destroy();
+    } catch (e) { /* 忽略 */ }
+    setTimeout(finish, 0);
+  });
 }
 
 function playNext(mySeq) {
@@ -172,7 +184,10 @@ function enqueue(text, opts) {
  * 立即停播：停掉当前正在播的一段，并清空待播队列（后面的不再播）。
  * 可重复调用（幂等）；停播后旧音频上下文的 onPlay/onEnded/onError 与段超时
  * 全部作废（seq 已递增），不会再触发任何后续播报。
+ * 停止副作用（清队列、playing=false、stop+destroy 当前上下文）同步完成，
+ * 返回值是「已真正停」信号：聆听侧可 `await tts.stop()` 再切回聆听，避免切听与残音打架。
  * @param {boolean} [silent] 传 true 时不派发 end（打断/重置场景，由调用方自行收口）
+ * @returns {Promise<void>} 当前上下文 stop+destroy、队列已清空后 resolve；未在播/二次调用立即 resolve
  */
 function stop(silent) {
   seq += 1;
@@ -180,8 +195,9 @@ function stop(silent) {
   clearSegTimer();
   var wasPlaying = playing;
   playing = false;
-  destroyCtx();
+  var stopped = destroyCtx();
   if (wasPlaying && !silent) notify('end');
+  return stopped;
 }
 
 function isPlaying() { return playing; }
